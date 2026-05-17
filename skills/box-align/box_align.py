@@ -47,6 +47,7 @@ class Issue:
     col: int  # 0-indexed column
     detail: str
     fixable: bool = True
+    suggestion: str = ""  # manual fix hint shown when fixable=False
 
 
 @dataclass
@@ -224,6 +225,7 @@ def check_corner_wall(grid: list[str], boxes: list[Box]) -> list[Issue]:
                             f"Top corner {ch} has no wall below "
                             f"(expected │, found "
                             f"{repr(below[j]) if j < len(below) else 'EOF'})",
+                            suggestion=f"Add │ at L{i+2}:{j+1} below this corner",
                         )
                     )
                 else:
@@ -238,6 +240,7 @@ def check_corner_wall(grid: list[str], boxes: list[Box]) -> list[Issue]:
                                 f"Top corner {ch} misaligned: wall below at "
                                 f"col {nearby + 1}, corner at col {j + 1} "
                                 f"(off by {abs(nearby - j)})",
+                                suggestion=f"Shift corner from col {j+1} to col {nearby+1}",
                             )
                         )
 
@@ -254,6 +257,7 @@ def check_corner_wall(grid: list[str], boxes: list[Box]) -> list[Issue]:
                             f"Bottom corner {ch} has no wall above "
                             f"(expected │, found "
                             f"{repr(above[j]) if j < len(above) else 'EOF'})",
+                            suggestion=f"Add │ at L{i}:{j+1} above this corner",
                         )
                     )
                 else:
@@ -267,6 +271,7 @@ def check_corner_wall(grid: list[str], boxes: list[Box]) -> list[Issue]:
                                 f"Bottom corner {ch} misaligned: wall above at "
                                 f"col {nearby + 1}, corner at col {j + 1} "
                                 f"(off by {abs(nearby - j)})",
+                                suggestion=f"Shift corner from col {j+1} to col {nearby+1}",
                             )
                         )
     return issues
@@ -293,6 +298,8 @@ def check_t_junctions(grid: list[str], boxes: list[Box]) -> list[Issue]:
                             f"┬ on box border has no connector below "
                             f"(expected │ or ▼, found "
                             f"{repr(below[j]) if j < len(below) else 'EOF'})",
+                            fixable=False,
+                            suggestion=f"Add │ or ▼ at L{i+2}:{j+1} below this T-junction",
                         )
                     )
             if ch == "┴" and i - 1 >= 0:
@@ -306,6 +313,8 @@ def check_t_junctions(grid: list[str], boxes: list[Box]) -> list[Issue]:
                             f"┴ on box border has no connector above "
                             f"(expected │ or ▼, found "
                             f"{repr(above[j]) if j < len(above) else 'EOF'})",
+                            fixable=False,
+                            suggestion=f"Add │ or ▼ at L{i}:{j+1} above this T-junction",
                         )
                     )
     return issues
@@ -336,6 +345,14 @@ def check_arrow_center(grid: list[str], boxes: list[Box]) -> list[Issue]:
                     and j < len(grid[i - 1])
                     and grid[i - 1][j] in VERTICALS
                 )
+                target_col = int(center)
+                suggestion = ""
+                if has_chain_above:
+                    suggestion = (
+                        f"Cannot auto-fix: ▼ is part of a connector chain. "
+                        f"Manually realign chain from col {j+1} to col {target_col+1} "
+                        f"(box center)"
+                    )
                 issues.append(
                     Issue(
                         "arrow-center",
@@ -345,6 +362,7 @@ def check_arrow_center(grid: list[str], boxes: list[Box]) -> list[Issue]:
                         f"(box L{best.top_line+1}:{best.left+1}-{best.right+1}, "
                         f"center {center:.1f}, off by {offset:.1f} cols)",
                         fixable=not has_chain_above,
+                        suggestion=suggestion,
                     )
                 )
     return issues
@@ -645,6 +663,14 @@ def check_text_arrow(grid: list[str]) -> list[Issue]:
                         and grid[i - 1][j] == "│"
                     )
                     text_str = above[text_start : text_end + 1].strip()
+                    target_col = int(text_center)
+                    suggestion = ""
+                    if has_chain:
+                        suggestion = (
+                            f"Cannot auto-fix: ▼ is part of a connector chain. "
+                            f"Manually realign chain from col {j+1} to col {target_col+1} "
+                            f"(text center)"
+                        )
                     issues.append(
                         Issue(
                             "text-arrow",
@@ -655,6 +681,7 @@ def check_text_arrow(grid: list[str]) -> list[Issue]:
                             f"center {text_center:.1f}, arrow at {j+1}, "
                             f"off by {offset:.1f})",
                             fixable=not has_chain,
+                            suggestion=suggestion,
                         )
                     )
                 text_found = True
@@ -1056,6 +1083,8 @@ def process_markdown(text: str, fix: bool = False) -> tuple[str, list[str]]:
             report.append(
                 f"  [{issue.kind}] L{abs_line + 1}:{issue.col + 1}  {issue.detail}"
             )
+            if issue.suggestion:
+                report.append(f"    -> Fix: {issue.suggestion}")
             total_issues += 1
 
         if fix:
