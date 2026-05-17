@@ -376,6 +376,55 @@ if diagrams11:
     check("E2E fixed diagram re-detection passes", len(issues11b), 0)
 
 # =============================================================================
+# Test 12: header-content-alignment — headers centered over content zones
+# =============================================================================
+print("\n=== Test 12: header-content-alignment ===")
+# Two content zones: left boxes (cols 2-15) and right boxes (cols 22-35)
+# Header centered at ~28 (over right zone) but should be at ~8 (over left zone)
+left_header = "LEFT HEADER"
+right_header = "RIGHT HEADER"
+# Position left header at col 24 (center 28.5) — far from its content zone (center ~8)
+gap_spaces = 5
+diag12_lines = [
+    f"                      {left_header}     {right_header}",
+    f"                      {'═' * len(left_header)}     {'═' * len(right_header)}",
+    "",
+    "  ┌─────────────┐  ┌─────────────┐",
+    "  │  Left Box   │  │  Right Box  │",
+    "  │             │  │             │",
+    "  └─────────────┘  └─────────────┘",
+]
+diag12 = "\n".join(diag12_lines)
+md12 = make_md([diag12])
+issues12, report12 = run_detection(md12)
+hc_issues12 = [i for i in issues12 if i == "header-content"]
+print(f"  header-content issues detected: {len(hc_issues12)}")
+check("detects header-content misalignment", len(hc_issues12) >= 1, True)
+
+fixed12, _ = run_fix(md12)
+issues12b, _ = run_detection(fixed12)
+hc_issues12b = [i for i in issues12b if i == "header-content"]
+check("fix eliminates header-content", len(hc_issues12b), 0,
+      f"remaining: {len(hc_issues12b)} hc issues out of {len(issues12b)} total")
+
+# Test 12b: centered header should have no false positives
+print("\n=== Test 12b: header-content centered ===")
+# Box at cols 2-15, header centered at ~8
+diag12b_lines = [
+    "        CENTERED",
+    "        ════════",
+    "",
+    "  ┌─────────────┐",
+    "  │  Box        │",
+    "  └─────────────┘",
+]
+diag12b = "\n".join(diag12b_lines)
+md12b = make_md([diag12b])
+issues12b_fp, _ = run_detection(md12b)
+hc_fp = sum(1 for i in issues12b_fp if i == "header-content")
+check("no false positive for centered header", hc_fp, 0)
+
+# =============================================================================
 # Results
 # =============================================================================
 print(f"\n{'='*60}")
