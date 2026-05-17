@@ -428,6 +428,19 @@ def check_arrow_center(grid: list[str], boxes: list[Box]) -> list[Issue]:
         for j, ch in enumerate(line):
             if ch != "▼":
                 continue
+            # Skip arrows inside an enclosing box (internal flow, not box-targeting)
+            left_wall = 0
+            right_wall = len(line)
+            for c in range(j, -1, -1):
+                if line[c] == "│":
+                    left_wall = c + 1
+                    break
+            for c in range(j, len(line)):
+                if line[c] == "│":
+                    right_wall = c
+                    break
+            if left_wall > 0 and right_wall < len(line):
+                continue
             # Find a box starting on the next line that contains this column
             best: Box | None = None
             for box in boxes:
@@ -559,6 +572,15 @@ def check_width_consistency(grid: list[str], boxes: list[Box]) -> list[Issue]:
             if a.right == b.right:
                 continue
             if gap > 3:
+                continue
+            # Skip if lower box is part of a horizontal row (branching/split layout)
+            n_on_row = sum(1 for bx in boxes if bx.top_line == b.top_line)
+            if n_on_row > 1:
+                continue
+            # Skip if boxes have substantially different heights (different types)
+            a_height = a.bot_line - a.top_line
+            b_height = b.bot_line - b.top_line
+            if abs(a_height - b_height) > 2:
                 continue
             # Find the actual T-junction / flow column from box A's bottom border
             bot_line = grid[a.bot_line]
@@ -731,19 +753,21 @@ def check_text_arrow(grid: list[str]) -> list[Issue]:
         for j, ch in enumerate(line):
             if ch != "▼":
                 continue
-            # Skip arrows at box T-junctions (these are box-flow exits)
-            if i > 0 and j < len(grid[i - 1]) and grid[i - 1][j] in TEES:
-                continue
-
-            # Follow the chain upward: skip over │ lines to find text origin
+            # Skip arrows at box T-junctions: follow │ chain upward and check
+            # for TEE (┬┴) at any point — these are box-flow exits, not text arrows
             look_line = i - 1
+            has_tee = j < len(grid[look_line]) and grid[look_line][j] in TEES
             while (
                 look_line >= 0
                 and j < len(grid[look_line])
-                and grid[look_line][j] == "│"
+                and grid[look_line][j] in ("│", *TEES)
             ):
+                if grid[look_line][j] in TEES:
+                    has_tee = True
                 look_line -= 1
-            # If no │ chain, look_line stays at i-1
+            if has_tee:
+                continue
+            # If no │/TEE chain, look_line stays at i-1
 
             # Now look up from look_line for text content (up to 3 lines)
             for k in range(look_line, max(i - 5, -1), -1):
@@ -775,9 +799,12 @@ def check_text_arrow(grid: list[str]) -> list[Issue]:
                 text_len = text_end - text_start + 1
                 if text_len < 4:
                     continue
-                # Skip if the "text" contains structural box-drawing chars
+                # Skip if the "text" contains structural or flow characters
                 raw_text = above[text_start : text_end + 1]
-                if any(c in raw_text for c in "┌┐└┘┬┴├┤┼"):
+                if any(c in raw_text for c in "┌┐└┘┬┴├┤┼─━═→"):
+                    continue
+                # Skip text inside an enclosing box (│ walls both sides)
+                if left > 0 and right < len(above):
                     continue
                 text_center = (text_start + text_end) / 2
                 offset = abs(j - text_center)
@@ -787,6 +814,15 @@ def check_text_arrow(grid: list[str]) -> list[Issue]:
                         and j < len(grid[i - 1])
                         and grid[i - 1][j] == "│"
                     )
+                    # Skip if chain-connected and part of a shared vertical flow
+                    # (multiple │/▼ at same col in nearby lines)
+                    if has_chain:
+                        nearby = 0
+                        for r in range(max(0, i - 5), min(len(grid), i + 6)):
+                            if r != i and j < len(grid[r]) and grid[r][j] in ("│", "▼"):
+                                nearby += 1
+                        if nearby >= 2:
+                            continue
                     text_str = above[text_start : text_end + 1].strip()
                     target_col = int(text_center)
                     suggestion = ""
@@ -1284,7 +1320,7 @@ def main() -> None:
             continue
 
         for _line in report:
-            pass
+            print(_line)
 
         if args.fix and modified != text:
             with open(filepath, "w") as f:

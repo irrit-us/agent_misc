@@ -62,6 +62,9 @@ Fixes marked "no chain" are skipped when the ▼ has a │ directly above it (pa
 ## Testing
 
 ```bash
-# Run the test suite (31 tests covering all 9 check types)
+# Run the test suite (32 tests covering all 9 check types)
 python3 tests/run_tests.py
+
+# Run property-based fuzz tests (generates random diagrams + mutations)
+python3 tests/fuzz_test.py [seed] [iterations]
 ```

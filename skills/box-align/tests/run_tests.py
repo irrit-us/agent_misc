@@ -424,6 +424,18 @@ issues12b_fp, _ = run_detection(md12b)
 hc_fp = sum(1 for i in issues12b_fp if i == "header-content")
 check("no false positive for centered header", hc_fp, 0)
 
+# Test 13: Complex fixtures — all valid, should have zero issues
+print("\n=== Test 13: complex fixtures (C1-C8) should be clean ===")
+fixtures_path = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "complex_fixtures.md",
+)
+with open(fixtures_path) as f:
+    fixtures_md = f.read()
+issues13, report13 = run_detection(fixtures_md)
+check("complex fixtures have no false positives", len(issues13), 0,
+      f"unexpected issues: {issues13}\n" +
+      "\n".join(line for line in report13 if line.startswith("  [")))
+
 # =============================================================================
 # Results
 # =============================================================================
