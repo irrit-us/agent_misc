@@ -9,6 +9,12 @@ Checks:
   4. Connector column: vertical │ ▼ chains should be at consistent columns.
   5. Width consistency: stacked boxes sharing a left edge and connector
      should have matching widths.
+  6. Header-underline: ═══ underlines should span the full width of
+     the section header text above them.
+  7. Header-center: section titles embedded in box top borders should be
+     approximately centered within their enclosing box.
+  8. Text-arrow: ▼ arrows below standalone text labels should be centered
+     under the text (not off to one side).
 
 Usage:
   python3 box_align.py [--fix] [--quiet] file1.md [file2.md ...]
@@ -31,7 +37,7 @@ ARROWS = "▼"
 # Valid wall-continuation chars (including tree-drawing variants)
 WALL_CONTINUATIONS = set(VERTICALS + CORNERS + TEES + "├┤┼")
 # All box-drawing chars that signal a diagram
-BOX_CHARS = set(CORNERS + VERTICALS + HORIZONTALS + TEES + ARROWS + "├┤┼")
+BOX_CHARS = set(CORNERS + VERTICALS + HORIZONTALS + TEES + ARROWS + "├┤┼═")
 
 
 @dataclass
@@ -102,41 +108,49 @@ def pad_grid(lines: list[str]) -> list[str]:
 def find_boxes(grid: list[str]) -> list[Box]:
     """Find all enclosed boxes in the grid.
 
-    A box has a top border matching ┌[─┬]*┐ and a matching bottom border
-    └[─┴]*┘ at the same left/right columns, with vertical walls between.
+    A box has a top border delimited by ┌ and ┐ (possibly with embedded text)
+    and a matching bottom border └[─┴┼]*┘ at the same left/right columns,
+    with vertical walls between.
     """
     boxes = []
     for top_i, line in enumerate(grid):
-        for m in re.finditer(r"┌[─┬┼]*┐", line):
-            left = m.start()
-            right = m.end() - 1
-            for bot_i in range(top_i + 1, min(top_i + 21, len(grid))):
-                bot_line = grid[bot_i]
-                if left >= len(bot_line) or right >= len(bot_line):
+        # Two patterns: pure-border tops (┌──┬──┐) and tops with embedded text (┌── TITLE ──┐)
+        patterns = [r"┌[─┬┼]*┐", r"┌[^┌┐]*┐"]
+        seen: set[tuple[int, int]] = set()
+        for pat in patterns:
+            for m in re.finditer(pat, line):
+                left = m.start()
+                right = m.end() - 1
+                if (left, right) in seen:
                     continue
-                if bot_line[left] != "└" or bot_line[right] != "┘":
-                    continue
-                interior = bot_line[left + 1 : right]
-                if not interior:
-                    continue
-                if not all(c in HORIZONTALS + TEES + "┼" for c in interior):
-                    continue
-                # Verify walls on all intermediate lines
-                valid = True
-                for mid_i in range(top_i + 1, bot_i):
-                    mid = grid[mid_i]
-                    if left >= len(mid) or right >= len(mid):
-                        valid = False
-                        break
-                    if mid[left] not in WALL_CONTINUATIONS:
-                        valid = False
-                        break
-                    if mid[right] not in WALL_CONTINUATIONS:
-                        valid = False
-                        break
-                if valid:
-                    boxes.append(Box(top_i, bot_i, left, right))
-                    break  # only match the first bottom border
+                seen.add((left, right))
+                for bot_i in range(top_i + 1, min(top_i + 21, len(grid))):
+                    bot_line = grid[bot_i]
+                    if left >= len(bot_line) or right >= len(bot_line):
+                        continue
+                    if bot_line[left] != "└" or bot_line[right] != "┘":
+                        continue
+                    interior = bot_line[left + 1 : right]
+                    if not interior:
+                        continue
+                    if not all(c in HORIZONTALS + TEES + "┼" for c in interior):
+                        continue
+                    # Verify walls on all intermediate lines
+                    valid = True
+                    for mid_i in range(top_i + 1, bot_i):
+                        mid = grid[mid_i]
+                        if left >= len(mid) or right >= len(mid):
+                            valid = False
+                            break
+                        if mid[left] not in WALL_CONTINUATIONS:
+                            valid = False
+                            break
+                        if mid[right] not in WALL_CONTINUATIONS:
+                            valid = False
+                            break
+                    if valid:
+                        boxes.append(Box(top_i, bot_i, left, right))
+                        break  # only match the first bottom border
     return boxes
 
 
@@ -457,6 +471,198 @@ def check_width_consistency(grid: list[str], boxes: list[Box]) -> list[Issue]:
     return issues
 
 
+# ---------------------------------------------------------------------------
+# Check 6: header underline width matches text above
+# ---------------------------------------------------------------------------
+
+
+def check_header_underline(grid: list[str]) -> list[Issue]:
+    """Check ═══ underlines span the full width of the header text above.
+
+    Finds ═ underline blocks, then extracts the text directly above
+    at the same columns. Flags if the underline is shorter than the text.
+    """
+    issues = []
+    for i, line in enumerate(grid):
+        if i == 0:
+            continue
+        above = grid[i - 1]
+        # Find each ═+ block
+        for m in re.finditer(r"═+", line):
+            u_left, u_right = m.start(), m.end() - 1
+            u_width = u_right - u_left + 1
+            # Get text above at same columns
+            if u_right >= len(above):
+                continue
+            text_slice = above[u_left : u_right + 1]
+            # Extend rightward to capture full text that spans beyond underline
+            text_right = u_right
+            while text_right + 1 < len(above) and above[text_right + 1] not in (" ", "│"):
+                text_right += 1
+            # Extend leftward similarly
+            text_left = u_left
+            while text_left - 1 >= 0 and above[text_left - 1] not in (" ", "│"):
+                text_left -= 1
+            full_text = above[text_left : text_right + 1].strip()
+            if not full_text or len(full_text) < 4:
+                continue
+            # The underline should span at least from text_left to text_right
+            needed_width = text_right - text_left + 1
+            if u_width < needed_width:
+                shortfall = needed_width - u_width
+                issues.append(
+                    Issue(
+                        "header-underline",
+                        i,
+                        u_left,
+                        f"Underline too short for header '{full_text[:40]}': "
+                        f"underline is {u_width}═, header spans {needed_width} cols "
+                        f"(short by {shortfall})",
+                        fixable=True,
+                    )
+                )
+    return issues
+
+
+# ---------------------------------------------------------------------------
+# Check 7: section titles centered within box top borders
+# ---------------------------------------------------------------------------
+
+
+def check_header_center(grid: list[str], boxes: list[Box]) -> list[Issue]:
+    """Check section titles in box top borders are centered within their box.
+
+    A box top border that contains text (e.g. ┌── TITLE ──┐) should have
+    the text approximately centered between ┌ and ┐.
+    """
+    issues = []
+    for box in boxes:
+        top = grid[box.top_line]
+        # Extract the interior between ┌ and ┐
+        interior = top[box.left + 1 : box.right]
+        # Find the actual text (strip ─ padding and connector chars)
+        stripped = interior.strip(HORIZONTALS + " ┬┼")
+        if not stripped or len(stripped) < 5:
+            continue
+        # Find text position within the line
+        # Search for the stripped text in the interior
+        idx = interior.find(stripped)
+        if idx < 0:
+            continue
+        text_start = box.left + 1 + idx
+        text_end = text_start + len(stripped)
+        text_center = (text_start + text_end) / 2
+        box_center = (box.left + box.right) / 2
+        offset = abs(text_center - box_center)
+        if offset >= 2.0:
+            issues.append(
+                Issue(
+                    "header-center",
+                    box.top_line,
+                    box.left,
+                    f"Section title '{stripped[:40]}' not centered in box "
+                    f"(box L{box.top_line+1}:{box.left+1}-{box.right+1}, "
+                    f"title center {text_center:.1f}, box center {box_center:.1f}, "
+                    f"off by {offset:.1f})",
+                    fixable=True,
+                )
+            )
+    return issues
+
+
+# ---------------------------------------------------------------------------
+# Check 8: arrows centered under text labels
+# ---------------------------------------------------------------------------
+
+
+def check_text_arrow(grid: list[str]) -> list[Issue]:
+    """Check ▼ arrows are centered under the text label that originates them.
+
+    Follows connector chains (│) upward past intermediate lines to find
+    the text label above. The arrow column should be near the text center.
+    Excludes arrows at box T-junctions (┬ ┴) which are box-flow, not text-flow.
+    """
+    issues = []
+    for i, line in enumerate(grid):
+        for j, ch in enumerate(line):
+            if ch != "▼":
+                continue
+            # Skip arrows at box T-junctions (these are box-flow exits)
+            if i > 0 and j < len(grid[i - 1]) and grid[i - 1][j] in TEES:
+                continue
+
+            # Follow the chain upward: skip over │ lines to find text origin
+            look_line = i - 1
+            while (
+                look_line >= 0
+                and j < len(grid[look_line])
+                and grid[look_line][j] == "│"
+            ):
+                look_line -= 1
+            # If no │ chain, look_line stays at i-1
+
+            # Now look up from look_line for text content (up to 3 lines)
+            text_found = False
+            for k in range(look_line, max(i - 5, -1), -1):
+                above = grid[k]
+                # Skip box-drawing-heavy lines (but allow │ walls)
+                box_chars = set("┌┐└┘─┬┴├┤┼")
+                box_count = sum(1 for c in above if c in box_chars)
+                if box_count > len(above) * 0.3:
+                    continue
+                # Find the text segment containing or near column j
+                # Locate bounding walls or line edges
+                left = 0
+                right = len(above)
+                for c in range(j, -1, -1):
+                    if c < len(above) and above[c] in ("│", "┌", "└", "├", "┤", "┐", "┘"):
+                        left = c + 1
+                        break
+                for c in range(j, len(above)):
+                    if above[c] in ("│", "┌", "┐", "├", "┤"):
+                        right = c
+                        break
+                # Find visible text within [left, right)
+                text_start = left
+                while text_start < right and above[text_start] == " ":
+                    text_start += 1
+                text_end = right - 1
+                while text_end >= text_start and above[text_end] == " ":
+                    text_end -= 1
+                text_len = text_end - text_start + 1
+                if text_len < 4:
+                    continue
+                # Skip if the "text" contains structural box-drawing chars
+                raw_text = above[text_start : text_end + 1]
+                if any(c in raw_text for c in "┌┐└┘┬┴├┤┼"):
+                    continue
+                text_center = (text_start + text_end) / 2
+                offset = abs(j - text_center)
+                if offset >= 3.0:
+                    has_chain = (
+                        i > 0
+                        and j < len(grid[i - 1])
+                        and grid[i - 1][j] == "│"
+                    )
+                    text_str = above[text_start : text_end + 1].strip()
+                    issues.append(
+                        Issue(
+                            "text-arrow",
+                            i,
+                            j,
+                            f"▼ not centered under text '{text_str[:50]}' "
+                            f"(text cols {text_start+1}-{text_end+1}, "
+                            f"center {text_center:.1f}, arrow at {j+1}, "
+                            f"off by {offset:.1f})",
+                            fixable=not has_chain,
+                        )
+                    )
+                text_found = True
+                break  # only check nearest text above
+
+    return issues
+
+
 def detect_issues(grid: list[str]) -> list[Issue]:
     """Run all checks and return sorted issues."""
     boxes = find_boxes(grid)
@@ -466,6 +672,9 @@ def detect_issues(grid: list[str]) -> list[Issue]:
         + check_arrow_center(grid, boxes)
         + check_connector_consistency(grid, boxes)
         + check_width_consistency(grid, boxes)
+        + check_header_underline(grid)
+        + check_header_center(grid, boxes)
+        + check_text_arrow(grid)
     )
     issues.sort(key=lambda x: (x.line, x.col))
     return issues
@@ -488,6 +697,9 @@ def fix_diagram(lines: list[str]) -> tuple[list[str], int]:
         if not fixable:
             break
 
+        # Sort right-to-left so fixes on the same line don't shift each other
+        fixable.sort(key=lambda x: (x.line, -x.col))
+
         pass_fixes = 0
         for issue in fixable:
             if issue.kind == "corner-wall":
@@ -496,6 +708,12 @@ def fix_diagram(lines: list[str]) -> tuple[list[str], int]:
                 pass_fixes += _fix_arrow_center(lines, grid, issue)
             elif issue.kind == "width":
                 pass_fixes += _fix_width(lines, grid, issue)
+            elif issue.kind == "header-underline":
+                pass_fixes += _fix_header_underline(lines, grid, issue)
+            elif issue.kind == "header-center":
+                pass_fixes += _fix_header_center(lines, grid, issue)
+            elif issue.kind == "text-arrow":
+                pass_fixes += _fix_text_arrow(lines, grid, issue)
 
         if pass_fixes == 0:
             break
@@ -566,8 +784,10 @@ def _fix_arrow_center(
             while cur != new_col:
                 nxt = cur + step
                 line = lines[i]
-                if nxt < 0 or nxt >= len(line):
+                if nxt < 0:
                     break
+                if nxt >= len(line):
+                    line = line.ljust(nxt + 1)
                 if line[nxt] != " ":
                     break
                 # Shift the arrow
@@ -617,6 +837,189 @@ def _fix_width(lines: list[str], grid: list[str], issue: Issue) -> int:
         fixes += 1
 
     return fixes
+
+
+def _fix_header_underline(
+    lines: list[str], grid: list[str], issue: Issue
+) -> int:
+    """Fix short underlines by replacing surrounding spaces with ═ in-place.
+
+    Handles ALL ═ blocks on the line simultaneously with in-place character
+    replacement (no insertion/deletion), which prevents cascading column shifts
+    when multiple blocks exist on the same line.
+    """
+    i = issue.line
+    above = lines[i - 1]
+    line = lines[i]
+
+    # Find all ═ blocks on this line
+    blocks = [(m.start(), m.end() - 1) for m in re.finditer(r"═+", line)]
+    if not blocks:
+        return 0
+
+    # Match each block to its text span above
+    pairs = []  # (text_left, text_right, underline_left, underline_right)
+    for u_left, u_right in blocks:
+        t_left = u_left
+        while t_left > 0 and above[t_left - 1] not in (" ", "│"):
+            t_left -= 1
+        t_right = u_right
+        while t_right + 1 < len(above) and above[t_right + 1] not in (" ", "│"):
+            t_right += 1
+        pairs.append((t_left, t_right, u_left, u_right))
+
+    # Check if any block needs fixing
+    fixes_needed = sum(
+        1 for tl, tr, ul, ur in pairs if tr - tl + 1 > ur - ul + 1
+    )
+    if fixes_needed == 0:
+        return 0
+
+    # Process right-to-left so a right-side fix doesn't shift left-side positions
+    pairs.sort(key=lambda x: -x[2])
+
+    chars = list(line)
+    for tl, tr, ul, ur in pairs:
+        needed = tr - tl + 1
+        current = ur - ul + 1
+        if needed <= current:
+            continue
+
+        extra = needed - current
+
+        # Extend leftward: replace spaces left of ul with ═
+        left_short = ul - tl
+        extend_left = min(left_short, extra)
+        for k in range(ul - extend_left, ul):
+            if k >= 0 and chars[k] == " ":
+                chars[k] = "═"
+        extra -= extend_left
+
+        # Extend rightward: replace spaces right of ur with ═
+        for k in range(ur + 1, ur + 1 + extra):
+            if k < len(chars) and chars[k] == " ":
+                chars[k] = "═"
+            elif k >= len(chars):
+                chars.append("═")
+
+    lines[i] = "".join(chars)
+    return fixes_needed
+
+
+def _fix_header_center(
+    lines: list[str], grid: list[str], issue: Issue
+) -> int:
+    """Fix section title centering by adjusting ─ padding on the shorter side."""
+    line_idx = issue.line
+    left = issue.col
+    top = lines[line_idx]
+    # Find the right edge: scan backward from end of line for ┐
+    right = len(top) - 1
+    while right > left and top[right] != "┐":
+        right -= 1
+    if right <= left:
+        return 0
+
+    # Find the text
+    interior = top[left + 1 : right]
+    stripped = interior.strip(HORIZONTALS + " ┬┼")
+    if not stripped:
+        return 0
+    idx = interior.find(stripped)
+    if idx < 0:
+        return 0
+
+    text_start = left + 1 + idx
+    text_end = text_start + len(stripped)
+    text_center = (text_start + text_end) / 2
+    box_center = (left + right) / 2
+    offset = text_center - box_center
+
+    if abs(offset) < 1.5:
+        return 0
+
+    # Determine which side to adjust
+    left_padding = idx
+    right_padding = len(interior) - idx - len(stripped)
+
+    if offset > 0:
+        # Text is right-heavy: reduce left padding, increase right
+        shift = min(int(offset), left_padding)
+        if shift <= 0:
+            return 0
+        # Remove ─ from left, add ─ to right
+        old = lines[line_idx]
+        new_interior = interior[shift:] + "─" * shift
+        lines[line_idx] = old[: left + 1] + new_interior + old[right:]
+    else:
+        # Text is left-heavy: reduce right padding, increase left
+        shift = min(int(-offset), right_padding)
+        if shift <= 0:
+            return 0
+        old = lines[line_idx]
+        new_interior = "─" * shift + interior[: len(interior) - shift]
+        lines[line_idx] = old[: left + 1] + new_interior + old[right:]
+
+    return 1
+
+
+def _fix_text_arrow(
+    lines: list[str], grid: list[str], issue: Issue
+) -> int:
+    """Fix text→arrow centering by shifting ▼ in whitespace toward text center."""
+    i, old_col = issue.line, issue.col
+
+    # Find the text above
+    for k in range(i - 1, max(i - 4, -1), -1):
+        above = grid[k]
+        box_count = sum(1 for c in above if c in "┌┐└┘│─┬┴├┤┼")
+        if box_count > len(above) * 0.25:
+            continue
+
+        left = 0
+        right = len(above)
+        for c in range(old_col, -1, -1):
+            if above[c] in ("│", "┌", "└", "├", "┤", "┐", "┘"):
+                left = c + 1
+                break
+        for c in range(old_col, len(above)):
+            if above[c] in ("│", "┌", "┐", "├", "┤"):
+                right = c
+                break
+
+        text_start = left
+        while text_start < right and above[text_start] == " ":
+            text_start += 1
+        text_end = right - 1
+        while text_end >= text_start and above[text_end] == " ":
+            text_end -= 1
+        if text_end - text_start < 4:
+            return 0
+
+        new_col = (text_start + text_end) // 2
+        if new_col == old_col:
+            return 0
+
+        # Shift the ▼ through whitespace
+        step = 1 if new_col > old_col else -1
+        cur = old_col
+        while cur != new_col:
+            nxt = cur + step
+            line = lines[i]
+            if nxt < 0:
+                break
+            if nxt >= len(line):
+                line = line.ljust(nxt + 1)
+            if line[nxt] != " ":
+                break
+            chars = list(line)
+            chars[cur] = " "
+            chars[nxt] = "▼"
+            lines[i] = "".join(chars)
+            cur = nxt
+        return 1 if cur != old_col else 0
+
+    return 0
 
 
 # ---------------------------------------------------------------------------

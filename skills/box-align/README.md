@@ -9,6 +9,9 @@ Detect and fix box-drawing alignment issues in markdown ASCII-art diagrams.
 3. **Arrow centering**: ▼ should point near the center of the box below (within 5 cols)
 4. **Connector consistency**: Vertical │ ▼ chains should be at consistent columns
 5. **Width consistency**: Stacked boxes sharing a left edge and connector flow should have matching widths
+6. **Header-underline**: ═══ underlines should span the full width of the section header text above them
+7. **Header-center**: Section titles embedded in box top borders should be approximately centered within their enclosing box
+8. **Text-arrow**: ▼ arrows below standalone text labels should be centered under the text
 
 ## Usage
 
@@ -28,7 +31,22 @@ python3 box_align.py --check --quiet file.md
 
 ## How it works
 
-The tool finds fenced code blocks containing box-drawing characters (┌┐└┘│─┬┴▼), detects enclosed boxes by matching ┌...┐ tops with └...┘ bottoms, then runs five alignment checks. The `--fix` mode applies corrections iteratively (up to 5 passes) since fixes can cascade.
+The tool finds fenced code blocks containing box-drawing characters (┌┐└┘│─┬┴▼═), detects enclosed boxes by matching ┌...┐ tops with └...┘ bottoms, then runs eight alignment checks. The `--fix` mode applies corrections iteratively (up to 5 passes) since fixes can cascade.
+
+### Fix behavior by check type
+
+| Check | Fixable | Method |
+|---|---|---|
+| corner-wall | Yes | Extend horizontal border with ─ |
+| t-junction | No | Detection only |
+| arrow-center | Yes (no chain) | Shift ▼ through whitespace toward box center |
+| connector | No | Detection only |
+| width | Yes | Extend narrower boxes to match widest in group |
+| header-underline | Yes | Replace surrounding spaces with ═ in-place |
+| header-center | Yes | Adjust ─ padding on shorter side |
+| text-arrow | Yes (no chain) | Shift ▼ through whitespace toward text center |
+
+Fixes marked "no chain" are skipped when the ▼ has a │ directly above it (part of a vertical connector chain that shouldn't be broken).
 
 ## Limitations
 
@@ -37,3 +55,11 @@ The tool finds fenced code blocks containing box-drawing characters (┌┐└�
 - Width auto-fix extends narrower boxes to match the widest in the group
 - Does not handle box-drawing in non-fenced content
 - Tree-structure characters (├ ┤ └ in directory trees) are correctly ignored
+- Header-underline only detects contiguous text (stops at spaces)
+
+## Testing
+
+```bash
+# Run the test suite (28 tests covering all 8 check types)
+python3 tests/run_tests.py
+```
