@@ -11,7 +11,8 @@ Detect and fix box-drawing alignment issues in markdown ASCII-art diagrams.
 5. **Width consistency**: Stacked boxes sharing a left edge and connector flow should have matching widths
 6. **Header-underline**: ═══ underlines should span the full width of the section header text above them
 7. **Header-center**: Section titles embedded in box top borders should be approximately centered within their enclosing box
-8. **Text-arrow**: ▼ arrows below standalone text labels should be centered under the text
+8. **Header-content**: ═══ section headers should be centered over the content columns they label below
+9. **Text-arrow**: ▼ arrows below standalone text labels should be centered under the text
 
 ## Usage
 
@@ -31,7 +32,7 @@ python3 box_align.py --check --quiet file.md
 
 ## How it works
 
-The tool finds fenced code blocks containing box-drawing characters (┌┐└┘│─┬┴▼═), detects enclosed boxes by matching ┌...┐ tops with └...┘ bottoms, then runs eight alignment checks. The `--fix` mode applies corrections iteratively (up to 5 passes) since fixes can cascade.
+The tool finds fenced code blocks containing box-drawing characters (┌┐└┘│─┬┴▼═), detects enclosed boxes by matching ┌...┐ tops with └...┘ bottoms, then runs nine alignment checks. The `--fix` mode applies corrections iteratively (up to 5 passes) since fixes can cascade.
 
 ### Fix behavior by check type
 
@@ -44,6 +45,7 @@ The tool finds fenced code blocks containing box-drawing characters (┌┐└�
 | width | Yes | Extend narrower boxes to match widest in group |
 | header-underline | Yes | Replace surrounding spaces with ═ in-place |
 | header-center | Yes | Adjust ─ padding on shorter side |
+| header-content | Yes | Shift text + underline to content zone center |
 | text-arrow | Yes (no chain) | Shift ▼ through whitespace toward text center |
 
 Fixes marked "no chain" are skipped when the ▼ has a │ directly above it (part of a vertical connector chain that shouldn't be broken).
@@ -60,6 +62,6 @@ Fixes marked "no chain" are skipped when the ▼ has a │ directly above it (pa
 ## Testing
 
 ```bash
-# Run the test suite (28 tests covering all 8 check types)
+# Run the test suite (31 tests covering all 9 check types)
 python3 tests/run_tests.py
 ```
