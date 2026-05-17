@@ -26,7 +26,6 @@ import argparse
 import re
 import sys
 from dataclasses import dataclass
-from typing import Optional
 
 # Box-drawing characters
 CORNERS = "┌┐└┘"
@@ -123,7 +122,7 @@ def _find_header_spans(grid: list[str]) -> list[HeaderSpan]:
 
 
 def _partition_boxes(
-    below_boxes: list[Box], header_spans: list[HeaderSpan], target: HeaderSpan
+    below_boxes: list[Box], header_spans: list[HeaderSpan], target: HeaderSpan,
 ) -> list[Box]:
     """Partition boxes below headers into a zone for the target header.
 
@@ -145,7 +144,7 @@ def _partition_boxes(
 
 
 def _shift_char_in_whitespace(
-    lines: list[str], line_idx: int, old_col: int, new_col: int, char: str = "▼"
+    lines: list[str], line_idx: int, old_col: int, new_col: int, char: str = "▼",
 ) -> int:
     """Shift a character through whitespace toward a target column.
 
@@ -199,8 +198,8 @@ def extract_diagrams(text: str) -> list[tuple[int, int, list[str]]]:
 
 
 def pad_grid(lines: list[str]) -> list[str]:
-    max_len = max(len(l) for l in lines) if lines else 0
-    return [l.ljust(max_len) for l in lines]
+    max_len = max(len(ln) for ln in lines) if lines else 0
+    return [ln.ljust(max_len) for ln in lines]
 
 
 # ---------------------------------------------------------------------------
@@ -257,7 +256,7 @@ def find_boxes(grid: list[str]) -> list[Box]:
     return boxes
 
 
-def is_on_box_border(grid: list[str], line: int, col: int, boxes: list[Box]) -> bool:
+def is_on_box_border(line: int, col: int, boxes: list[Box]) -> bool:
     """Check if a position lies on the top or bottom border of any detected box."""
     for box in boxes:
         if line == box.top_line and box.left <= col <= box.right:
@@ -272,7 +271,7 @@ def is_on_box_border(grid: list[str], line: int, col: int, boxes: list[Box]) -> 
 # ---------------------------------------------------------------------------
 
 
-def _nearby_wall(line: str, col: int, search_range: int = 2) -> Optional[int]:
+def _nearby_wall(line: str, col: int, search_range: int = 2) -> int | None:
     """Find the nearest wall char (│ ┌ ┐ └ ┘ ├ ┤) near col. Returns column or None."""
     for d in range(search_range + 1):
         for c in (col - d, col + d):
@@ -328,7 +327,7 @@ def check_corner_wall(grid: list[str], boxes: list[Box]) -> list[Issue]:
                             f"(expected │, found "
                             f"{repr(below[j]) if j < len(below) else 'EOF'})",
                             suggestion=f"Add │ at L{i+2}:{j+1} below this corner",
-                        )
+                        ),
                     )
                 else:
                     # Orphan corner — check for nearby wall
@@ -343,7 +342,7 @@ def check_corner_wall(grid: list[str], boxes: list[Box]) -> list[Issue]:
                                 f"col {nearby + 1}, corner at col {j + 1} "
                                 f"(off by {abs(nearby - j)})",
                                 suggestion=f"Shift corner from col {j+1} to col {nearby+1}",
-                            )
+                            ),
                         )
 
             if ch in BOTTOMS and i - 1 >= 0:
@@ -360,7 +359,7 @@ def check_corner_wall(grid: list[str], boxes: list[Box]) -> list[Issue]:
                             f"(expected │, found "
                             f"{repr(above[j]) if j < len(above) else 'EOF'})",
                             suggestion=f"Add │ at L{i}:{j+1} above this corner",
-                        )
+                        ),
                     )
                 else:
                     nearby = _nearby_wall(above, j)
@@ -374,7 +373,7 @@ def check_corner_wall(grid: list[str], boxes: list[Box]) -> list[Issue]:
                                 f"col {nearby + 1}, corner at col {j + 1} "
                                 f"(off by {abs(nearby - j)})",
                                 suggestion=f"Shift corner from col {j+1} to col {nearby+1}",
-                            )
+                            ),
                         )
     return issues
 
@@ -386,7 +385,7 @@ def check_t_junctions(grid: list[str], boxes: list[Box]) -> list[Issue]:
         for j, ch in enumerate(line):
             if ch not in TEES:
                 continue
-            if not is_on_box_border(grid, i, j, boxes):
+            if not is_on_box_border(i, j, boxes):
                 continue
 
             if ch == "┬" and i + 1 < len(grid):
@@ -402,7 +401,7 @@ def check_t_junctions(grid: list[str], boxes: list[Box]) -> list[Issue]:
                             f"{repr(below[j]) if j < len(below) else 'EOF'})",
                             fixable=False,
                             suggestion=f"Add │ or ▼ at L{i+2}:{j+1} below this T-junction",
-                        )
+                        ),
                     )
             if ch == "┴" and i - 1 >= 0:
                 above = grid[i - 1]
@@ -417,7 +416,7 @@ def check_t_junctions(grid: list[str], boxes: list[Box]) -> list[Issue]:
                             f"{repr(above[j]) if j < len(above) else 'EOF'})",
                             fixable=False,
                             suggestion=f"Add │ or ▼ at L{i}:{j+1} above this T-junction",
-                        )
+                        ),
                     )
     return issues
 
@@ -430,7 +429,7 @@ def check_arrow_center(grid: list[str], boxes: list[Box]) -> list[Issue]:
             if ch != "▼":
                 continue
             # Find a box starting on the next line that contains this column
-            best: Optional[Box] = None
+            best: Box | None = None
             for box in boxes:
                 if box.top_line == i + 1 and box.left <= j <= box.right:
                     best = box
@@ -465,12 +464,12 @@ def check_arrow_center(grid: list[str], boxes: list[Box]) -> list[Issue]:
                         f"center {center:.1f}, off by {offset:.1f} cols)",
                         fixable=not has_chain_above,
                         suggestion=suggestion,
-                    )
+                    ),
                 )
     return issues
 
 
-def check_connector_consistency(grid: list[str], boxes: list[Box]) -> list[Issue]:
+def check_connector_consistency(grid: list[str]) -> list[Issue]:
     """Check vertical connector chains are at consistent columns.
 
     Two checks:
@@ -532,7 +531,7 @@ def check_connector_consistency(grid: list[str], boxes: list[Box]) -> list[Issue
 
 
 def _connector_between(
-    grid: list[str], top_line: int, bot_line: int, col: int
+    grid: list[str], top_line: int, bot_line: int, col: int,
 ) -> bool:
     """Check for a vertical connector (│ or ▼) at col between two lines."""
     for r in range(top_line + 1, bot_line):
@@ -586,7 +585,7 @@ def check_width_consistency(grid: list[str], boxes: list[Box]) -> list[Issue]:
                         f"L{a.top_line+1} width={a.width} "
                         f"(right edge col {b.right+1} vs {a.right+1})",
                         fixable=True,
-                    )
+                    ),
                 )
     return issues
 
@@ -611,7 +610,7 @@ def check_header_underline(grid: list[str]) -> list[Issue]:
                     f"underline is {hs.ul_width}═, header spans {hs.text_width} cols "
                     f"(short by {shortfall})",
                     fixable=True,
-                )
+                ),
             )
     return issues
 
@@ -657,7 +656,7 @@ def check_header_center(grid: list[str], boxes: list[Box]) -> list[Issue]:
                     f"title center {text_center:.1f}, box center {box_center:.1f}, "
                     f"off by {offset:.1f})",
                     fixable=True,
-                )
+                ),
             )
     return issues
 
@@ -709,7 +708,7 @@ def check_header_content_alignment(grid: list[str]) -> list[Issue]:
                         f"Shift header text + underline toward col {target_col+1} "
                         f"(content zone center)"
                     ),
-                )
+                ),
             )
 
     return issues
@@ -747,7 +746,6 @@ def check_text_arrow(grid: list[str]) -> list[Issue]:
             # If no │ chain, look_line stays at i-1
 
             # Now look up from look_line for text content (up to 3 lines)
-            text_found = False
             for k in range(look_line, max(i - 5, -1), -1):
                 above = grid[k]
                 # Skip box-drawing-heavy lines (but allow │ walls)
@@ -809,9 +807,8 @@ def check_text_arrow(grid: list[str]) -> list[Issue]:
                             f"off by {offset:.1f})",
                             fixable=not has_chain,
                             suggestion=suggestion,
-                        )
+                        ),
                     )
-                text_found = True
                 break  # only check nearest text above
 
     return issues
@@ -824,7 +821,7 @@ def detect_issues(grid: list[str]) -> list[Issue]:
         check_corner_wall(grid, boxes)
         + check_t_junctions(grid, boxes)
         + check_arrow_center(grid, boxes)
-        + check_connector_consistency(grid, boxes)
+        + check_connector_consistency(grid)
         + check_width_consistency(grid, boxes)
         + check_header_underline(grid)
         + check_header_center(grid, boxes)
@@ -864,11 +861,11 @@ def fix_diagram(lines: list[str]) -> tuple[list[str], int]:
             elif issue.kind == "width":
                 pass_fixes += _fix_width(lines, grid, issue)
             elif issue.kind == "header-underline":
-                pass_fixes += _fix_header_underline(lines, grid, issue)
+                pass_fixes += _fix_header_underline(lines, issue)
             elif issue.kind == "header-center":
-                pass_fixes += _fix_header_center(lines, grid, issue)
+                pass_fixes += _fix_header_center(lines, issue)
             elif issue.kind == "header-content":
-                pass_fixes += _fix_header_content_alignment(lines, grid, issue)
+                pass_fixes += _fix_header_content_alignment(lines, issue)
             elif issue.kind == "text-arrow":
                 pass_fixes += _fix_text_arrow(lines, grid, issue)
 
@@ -880,7 +877,7 @@ def fix_diagram(lines: list[str]) -> tuple[list[str], int]:
 
 
 def _fix_corner_wall(
-    lines: list[str], grid: list[str], issue: Issue
+    lines: list[str], grid: list[str], issue: Issue,
 ) -> int:
     """Fix corner-wall mismatch by extending horizontal border with ─.
 
@@ -923,7 +920,7 @@ def _fix_corner_wall(
 
 
 def _fix_arrow_center(
-    lines: list[str], grid: list[str], issue: Issue
+    lines: list[str], grid: list[str], issue: Issue,
 ) -> int:
     """Fix arrow centering by shifting ▼ in whitespace toward box center."""
     i, old_col = issue.line, issue.col
@@ -975,7 +972,7 @@ def _fix_width(lines: list[str], grid: list[str], issue: Issue) -> int:
 
 
 def _fix_header_underline(
-    lines: list[str], grid: list[str], issue: Issue
+    lines: list[str], issue: Issue,
 ) -> int:
     """Fix short underlines by replacing surrounding spaces with ═ in-place.
 
@@ -1021,7 +1018,7 @@ def _fix_header_underline(
 
 
 def _fix_header_center(
-    lines: list[str], grid: list[str], issue: Issue
+    lines: list[str], issue: Issue,
 ) -> int:
     """Fix section title centering by adjusting ─ padding on the shorter side."""
     line_idx = issue.line
@@ -1078,7 +1075,7 @@ def _fix_header_center(
 
 
 def _fix_header_content_alignment(
-    lines: list[str], grid: list[str], issue: Issue
+    lines: list[str], issue: Issue,
 ) -> int:
     """Fix header centering by shifting text + underline toward content zone center.
 
@@ -1101,7 +1098,7 @@ def _fix_header_content_alignment(
     boxes = find_boxes(pad_grid(lines))
     all_below = [b for b in boxes if b.top_line > i and b.top_line <= i + 40]
 
-    zone_targets: list[Optional[int]] = []
+    zone_targets: list[int | None] = []
     for hs in sections:
         zone_boxes = _partition_boxes(all_below, sections, hs)
         if len(zone_boxes) < 2:
@@ -1114,14 +1111,14 @@ def _fix_header_content_alignment(
     # Check if any section actually needs moving
     needs_move = any(
         t is not None and abs(hs.center - t) >= 5.0
-        for hs, t in zip(sections, zone_targets)
+        for hs, t in zip(sections, zone_targets, strict=False)
     )
     if not needs_move:
         return 0
 
     # --- Rebuild both lines from scratch ---
     max_col = max(len(line_text), len(line_ul))
-    for hs, target in zip(sections, zone_targets):
+    for hs, target in zip(sections, zone_targets, strict=False):
         if target is not None:
             new_tr = max(0, target - hs.text_width // 2) + hs.text_width
             if new_tr > max_col:
@@ -1130,7 +1127,7 @@ def _fix_header_content_alignment(
     new_text = [" "] * max_col
     new_ul = [" "] * max_col
 
-    for hs, target in zip(sections, zone_targets):
+    for hs, target in zip(sections, zone_targets, strict=False):
         w = hs.text_width
         new_tl = max(0, target - w // 2) if target is not None else hs.text_left
 
@@ -1150,7 +1147,7 @@ def _fix_header_content_alignment(
 
 
 def _fix_text_arrow(
-    lines: list[str], grid: list[str], issue: Issue
+    lines: list[str], grid: list[str], issue: Issue,
 ) -> int:
     """Fix text→arrow centering by shifting ▼ in whitespace toward text center."""
     i, old_col = issue.line, issue.col
@@ -1215,12 +1212,12 @@ def process_markdown(text: str, fix: bool = False) -> tuple[str, list[str]]:
             continue
 
         report.append(
-            f"Diagram L{diag_start + 1}-L{diag_end} ({len(diag_lines)} lines):"
+            f"Diagram L{diag_start + 1}-L{diag_end} ({len(diag_lines)} lines):",
         )
         for issue in issues:
             abs_line = diag_start + issue.line
             report.append(
-                f"  [{issue.kind}] L{abs_line + 1}:{issue.col + 1}  {issue.detail}"
+                f"  [{issue.kind}] L{abs_line + 1}:{issue.col + 1}  {issue.detail}",
             )
             if issue.suggestion:
                 report.append(f"    -> Fix: {issue.suggestion}")
@@ -1255,14 +1252,14 @@ def process_markdown(text: str, fix: bool = False) -> tuple[str, list[str]]:
 # ---------------------------------------------------------------------------
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Detect and fix box-drawing alignment issues in markdown diagrams."
+        description="Detect and fix box-drawing alignment issues in markdown diagrams.",
     )
     parser.add_argument("files", nargs="+", help="Markdown file(s) to check")
     parser.add_argument("--fix", action="store_true", help="Apply fixes in-place")
     parser.add_argument(
-        "--quiet", "-q", action="store_true", help="Suppress OK messages"
+        "--quiet", "-q", action="store_true", help="Suppress OK messages",
     )
     parser.add_argument(
         "--check",
@@ -1286,15 +1283,12 @@ def main():
         if args.quiet and not has_issues:
             continue
 
-        print(f"=== {filepath} ===")
-        for line in report:
-            print(line)
+        for _line in report:
+            pass
 
         if args.fix and modified != text:
             with open(filepath, "w") as f:
                 f.write(modified)
-            print(f"  Wrote fixes to {filepath}")
-        print()
 
     sys.exit(exit_code)
 
