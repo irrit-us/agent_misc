@@ -68,9 +68,109 @@ class Box:
         return self.right - self.left + 1
 
 
-# ---------------------------------------------------------------------------
-# Diagram extraction
-# ---------------------------------------------------------------------------
+@dataclass
+class HeaderSpan:
+    """A section header: text line above a ═ underline block."""
+    line: int       # ═ underline line index in grid
+    text_left: int
+    text_right: int
+    ul_left: int
+    ul_right: int
+    text: str
+
+    @property
+    def center(self) -> float:
+        return (self.text_left + self.text_right) / 2
+
+    @property
+    def text_width(self) -> int:
+        return self.text_right - self.text_left + 1
+
+    @property
+    def ul_width(self) -> int:
+        return self.ul_right - self.ul_left + 1
+
+    @property
+    def is_short(self) -> bool:
+        return self.ul_width < self.text_width
+
+
+def _find_header_spans(grid: list[str]) -> list[HeaderSpan]:
+    """Find all ═ underline + text-above pairs in the grid.
+
+    For each ═ block, extends left/right to find the full text label above it.
+    Used by header-underline and header-content check + fix functions.
+    """
+    spans = []
+    for i, line in enumerate(grid):
+        if i == 0:
+            continue
+        above = grid[i - 1]
+        for m in re.finditer(r"═+", line):
+            ul, ur = m.start(), m.end() - 1
+            if ur >= len(above):
+                continue
+            tl = ul
+            while tl > 0 and tl - 1 < len(above) and above[tl - 1] not in (" ", "│"):
+                tl -= 1
+            tr = min(ur, len(above) - 1)
+            while tr + 1 < len(above) and above[tr + 1] not in (" ", "│"):
+                tr += 1
+            text = above[tl : tr + 1].strip()
+            if text and len(text) >= 4:
+                spans.append(HeaderSpan(i, tl, tr, ul, ur, text))
+    return spans
+
+
+def _partition_boxes(
+    below_boxes: list[Box], header_spans: list[HeaderSpan], target: HeaderSpan
+) -> list[Box]:
+    """Partition boxes below headers into a zone for the target header.
+
+    When there are multiple headers, boxes are assigned to the nearest header
+    by column center, using midpoints between sorted header centers as boundaries.
+    """
+    if len(header_spans) < 2:
+        return below_boxes
+
+    h_centers = sorted(hs.center for hs in header_spans)
+    midpoints = [
+        (h_centers[j] + h_centers[j + 1]) / 2
+        for j in range(len(h_centers) - 1)
+    ]
+    h_idx = min(range(len(h_centers)), key=lambda j: abs(h_centers[j] - target.center))
+    zl = midpoints[h_idx - 1] if h_idx > 0 else float("-inf")
+    zr = midpoints[h_idx] if h_idx < len(midpoints) else float("inf")
+    return [b for b in below_boxes if zl <= b.center <= zr]
+
+
+def _shift_char_in_whitespace(
+    lines: list[str], line_idx: int, old_col: int, new_col: int, char: str = "▼"
+) -> int:
+    """Shift a character through whitespace toward a target column.
+
+    Steps one column at a time, stopping when blocked by non-whitespace.
+    Returns 1 if the character moved, 0 otherwise.
+    """
+    if new_col == old_col:
+        return 0
+    step = 1 if new_col > old_col else -1
+    cur = old_col
+    while cur != new_col:
+        nxt = cur + step
+        line = lines[line_idx]
+        if nxt < 0:
+            break
+        if nxt >= len(line):
+            line = line.ljust(nxt + 1)
+        if line[nxt] != " ":
+            break
+        chars = list(line)
+        chars[cur] = " "
+        chars[nxt] = char
+        lines[line_idx] = "".join(chars)
+        cur = nxt
+    return 1 if cur != old_col else 0
 
 
 def extract_diagrams(text: str) -> list[tuple[int, int, list[str]]]:
@@ -497,50 +597,22 @@ def check_width_consistency(grid: list[str], boxes: list[Box]) -> list[Issue]:
 
 
 def check_header_underline(grid: list[str]) -> list[Issue]:
-    """Check ═══ underlines span the full width of the header text above.
-
-    Finds ═ underline blocks, then extracts the text directly above
-    at the same columns. Flags if the underline is shorter than the text.
-    """
+    """Check ═══ underlines span the full width of the header text above."""
     issues = []
-    for i, line in enumerate(grid):
-        if i == 0:
-            continue
-        above = grid[i - 1]
-        # Find each ═+ block
-        for m in re.finditer(r"═+", line):
-            u_left, u_right = m.start(), m.end() - 1
-            u_width = u_right - u_left + 1
-            # Get text above at same columns
-            if u_right >= len(above):
-                continue
-            text_slice = above[u_left : u_right + 1]
-            # Extend rightward to capture full text that spans beyond underline
-            text_right = u_right
-            while text_right + 1 < len(above) and above[text_right + 1] not in (" ", "│"):
-                text_right += 1
-            # Extend leftward similarly
-            text_left = u_left
-            while text_left - 1 >= 0 and above[text_left - 1] not in (" ", "│"):
-                text_left -= 1
-            full_text = above[text_left : text_right + 1].strip()
-            if not full_text or len(full_text) < 4:
-                continue
-            # The underline should span at least from text_left to text_right
-            needed_width = text_right - text_left + 1
-            if u_width < needed_width:
-                shortfall = needed_width - u_width
-                issues.append(
-                    Issue(
-                        "header-underline",
-                        i,
-                        u_left,
-                        f"Underline too short for header '{full_text[:40]}': "
-                        f"underline is {u_width}═, header spans {needed_width} cols "
-                        f"(short by {shortfall})",
-                        fixable=True,
-                    )
+    for hs in _find_header_spans(grid):
+        if hs.is_short:
+            shortfall = hs.text_width - hs.ul_width
+            issues.append(
+                Issue(
+                    "header-underline",
+                    hs.line,
+                    hs.ul_left,
+                    f"Underline too short for header '{hs.text[:40]}': "
+                    f"underline is {hs.ul_width}═, header spans {hs.text_width} cols "
+                    f"(short by {shortfall})",
+                    fixable=True,
                 )
+            )
     return issues
 
 
@@ -596,68 +668,22 @@ def check_header_center(grid: list[str], boxes: list[Box]) -> list[Issue]:
 
 
 def check_header_content_alignment(grid: list[str]) -> list[Issue]:
-    """Check ═══ section headers are centered over the content columns below.
-
-    Each ═══ header labels a column of content (boxes underneath).
-    The header text should be approximately centered over that content zone.
-    """
+    """Check ═══ section headers are centered over the content columns below."""
     issues = []
     boxes = find_boxes(grid)
     if not boxes:
         return issues
 
-    # Find headers: ═ underline + text above
-    header_spans = []
-    for i, line in enumerate(grid):
-        if i == 0:
-            continue
-        above = grid[i - 1]
-        for m in re.finditer(r"═+", line):
-            ul = m.start()
-            ur = m.end() - 1
-            tl = ul
-            while tl > 0 and above[tl - 1] not in (" ", "│"):
-                tl -= 1
-            tr = ur
-            while tr + 1 < len(above) and above[tr + 1] not in (" ", "│"):
-                tr += 1
-            text = above[tl : tr + 1].strip()
-            if text and len(text) >= 4:
-                header_spans.append((i, tl, tr, ul, ur, text))
-
+    header_spans = _find_header_spans(grid)
     if not header_spans:
         return issues
 
-    # For each header, find content boxes below (within 40 lines)
-    for h_line, tl, tr, ul, ur, text in header_spans:
-        h_center = (tl + tr) / 2
+    for hs in header_spans:
         below_boxes = [
             b for b in boxes
-            if b.top_line > h_line and b.top_line <= h_line + 40
+            if b.top_line > hs.line and b.top_line <= hs.line + 40
         ]
-
-        if len(header_spans) == 1:
-            # Single header: all boxes belong to it
-            zone_boxes = below_boxes
-        else:
-            # Multiple headers: partition boxes by which header's column they overlap
-            boundaries = []
-            for _, _, _, _, _, _ in header_spans:
-                pass
-            # Sort headers by horizontal position, partition at midpoints
-            h_centers = sorted([(tl + tr) / 2 for _, tl, tr, _, _, _ in header_spans])
-            midpoints = [
-                (h_centers[i] + h_centers[i + 1]) / 2
-                for i in range(len(h_centers) - 1)
-            ]
-            # Find which zone this header belongs to
-            h_idx = min(range(len(h_centers)), key=lambda j: abs(h_centers[j] - h_center))
-            zone_left = midpoints[h_idx - 1] if h_idx > 0 else float("-inf")
-            zone_right = midpoints[h_idx] if h_idx < len(midpoints) else float("inf")
-            zone_boxes = [
-                b for b in below_boxes
-                if zone_left <= b.center <= zone_right
-            ]
+        zone_boxes = _partition_boxes(below_boxes, header_spans, hs)
 
         if len(zone_boxes) < 2:
             continue
@@ -665,17 +691,17 @@ def check_header_content_alignment(grid: list[str]) -> list[Issue]:
         content_left = min(b.left for b in zone_boxes)
         content_right = max(b.right for b in zone_boxes)
         content_center = (content_left + content_right) / 2
-        offset = abs(h_center - content_center)
+        offset = abs(hs.center - content_center)
 
         if offset >= 5.0:
             target_col = int(content_center)
             issues.append(
                 Issue(
                     "header-content",
-                    h_line,
-                    tl,
-                    f"Header '{text[:40]}' not centered over content zone "
-                    f"(header cols {tl+1}-{tr+1}, center {h_center:.1f}; "
+                    hs.line,
+                    hs.text_left,
+                    f"Header '{hs.text[:40]}' not centered over content zone "
+                    f"(header cols {hs.text_left+1}-{hs.text_right+1}, center {hs.center:.1f}; "
                     f"content cols {content_left+1}-{content_right+1}, "
                     f"center {content_center:.1f}; off by {offset:.1f})",
                     fixable=True,
@@ -902,32 +928,10 @@ def _fix_arrow_center(
     """Fix arrow centering by shifting ▼ in whitespace toward box center."""
     i, old_col = issue.line, issue.col
 
-    # Find the box below
     for box in find_boxes(grid):
         if box.top_line == i + 1 and box.left <= old_col <= box.right:
             new_col = (box.left + box.right) // 2
-            if new_col == old_col:
-                return 0
-
-            # Determine direction and scan for whitespace
-            step = 1 if new_col > old_col else -1
-            cur = old_col
-            while cur != new_col:
-                nxt = cur + step
-                line = lines[i]
-                if nxt < 0:
-                    break
-                if nxt >= len(line):
-                    line = line.ljust(nxt + 1)
-                if line[nxt] != " ":
-                    break
-                # Shift the arrow
-                chars = list(line)
-                chars[cur] = " "
-                chars[nxt] = "▼"
-                lines[i] = "".join(chars)
-                cur = nxt
-            return 1 if cur != old_col else 0
+            return _shift_char_in_whitespace(lines, i, old_col, new_col)
 
     return 0
 
@@ -980,63 +984,40 @@ def _fix_header_underline(
     when multiple blocks exist on the same line.
     """
     i = issue.line
-    above = lines[i - 1]
     line = lines[i]
 
-    # Find all ═ blocks on this line
-    blocks = [(m.start(), m.end() - 1) for m in re.finditer(r"═+", line)]
-    if not blocks:
+    # Use HeaderSpan to find all underline+text pairs on this line
+    temp_grid = [lines[i - 1].ljust(max(len(lines[i - 1]), len(line))),
+                 line]
+    spans = _find_header_spans(temp_grid)
+    short_spans = [hs for hs in spans if hs.is_short]
+    if not short_spans:
         return 0
 
-    # Match each block to its text span above
-    pairs = []  # (text_left, text_right, underline_left, underline_right)
-    for u_left, u_right in blocks:
-        if u_left >= len(above):
-            continue
-        t_left = u_left
-        while t_left > 0 and t_left - 1 < len(above) and above[t_left - 1] not in (" ", "│"):
-            t_left -= 1
-        t_right = min(u_right, len(above) - 1)
-        while t_right + 1 < len(above) and above[t_right + 1] not in (" ", "│"):
-            t_right += 1
-        pairs.append((t_left, t_right, u_left, u_right))
-
-    # Check if any block needs fixing
-    fixes_needed = sum(
-        1 for tl, tr, ul, ur in pairs if tr - tl + 1 > ur - ul + 1
-    )
-    if fixes_needed == 0:
-        return 0
-
-    # Process right-to-left so a right-side fix doesn't shift left-side positions
-    pairs.sort(key=lambda x: -x[2])
+    # Process right-to-left so right-side fixes don't shift left-side positions
+    short_spans.sort(key=lambda hs: -hs.ul_left)
 
     chars = list(line)
-    for tl, tr, ul, ur in pairs:
-        needed = tr - tl + 1
-        current = ur - ul + 1
-        if needed <= current:
-            continue
-
-        extra = needed - current
+    for hs in short_spans:
+        extra = hs.text_width - hs.ul_width
 
         # Extend leftward: replace spaces left of ul with ═
-        left_short = ul - tl
+        left_short = hs.ul_left - hs.text_left
         extend_left = min(left_short, extra)
-        for k in range(ul - extend_left, ul):
+        for k in range(hs.ul_left - extend_left, hs.ul_left):
             if k >= 0 and chars[k] == " ":
                 chars[k] = "═"
         extra -= extend_left
 
         # Extend rightward: replace spaces right of ur with ═
-        for k in range(ur + 1, ur + 1 + extra):
+        for k in range(hs.ul_right + 1, hs.ul_right + 1 + extra):
             if k < len(chars) and chars[k] == " ":
                 chars[k] = "═"
             elif k >= len(chars):
                 chars.append("═")
 
     lines[i] = "".join(chars)
-    return fixes_needed
+    return len(short_spans)
 
 
 def _fix_header_center(
@@ -1109,54 +1090,20 @@ def _fix_header_content_alignment(
     line_text = lines[i - 1]
     line_ul = lines[i]
 
-    # --- Parse all (text, underline) sections on this line pair ---
-    sections = []  # (text_left, text_right, ul_left, ul_right, text_str)
-    for m in re.finditer(r"═+", line_ul):
-        ul, ur = m.start(), m.end() - 1
-        # Find text above this ═ block
-        if ul >= len(line_text):
-            continue
-        tl = ul
-        while tl > 0 and tl - 1 < len(line_text) and line_text[tl - 1] not in (" ", "│"):
-            tl -= 1
-        tr = min(ur, len(line_text) - 1)
-        while tr + 1 < len(line_text) and line_text[tr + 1] not in (" ", "│"):
-            tr += 1
-        text_str = line_text[tl : tr + 1].strip()
-        if len(text_str) < 3:
-            continue
-        sections.append((tl, tr, ul, ur, text_str))
-
-    if len(sections) < 1:
+    # Parse all header sections on this line pair using shared helper
+    temp_grid = [line_text.ljust(max(len(line_text), len(line_ul))),
+                 line_ul.ljust(max(len(line_text), len(line_ul)))]
+    sections = _find_header_spans(temp_grid)
+    if not sections:
         return 0
 
-    # --- Determine zone boxes for each section ---
+    # --- Determine target center for each section ---
     boxes = find_boxes(pad_grid(lines))
     all_below = [b for b in boxes if b.top_line > i and b.top_line <= i + 40]
 
-    # Compute all header centers for zone partitioning
-    all_header_centers = []
-    for tl, tr, _ul, _ur, _txt in sections:
-        all_header_centers.append((tl + tr) / 2)
-
-    zone_targets = []  # target center for each section
-    for idx, (tl, tr, ul, ur, txt) in enumerate(sections):
-        h_center = (tl + tr) / 2
-
-        # Partition below-boxes into zones based on header centers
-        if len(all_header_centers) < 2:
-            zone_boxes = all_below
-        else:
-            h_centers = sorted(all_header_centers)
-            midpoints = [
-                (h_centers[j] + h_centers[j + 1]) / 2
-                for j in range(len(h_centers) - 1)
-            ]
-            h_idx = min(range(len(h_centers)), key=lambda j: abs(h_centers[j] - h_center))
-            zl = midpoints[h_idx - 1] if h_idx > 0 else float("-inf")
-            zr = midpoints[h_idx] if h_idx < len(midpoints) else float("inf")
-            zone_boxes = [b for b in all_below if zl <= b.center <= zr]
-
+    zone_targets: list[Optional[int]] = []
+    for hs in sections:
+        zone_boxes = _partition_boxes(all_below, sections, hs)
         if len(zone_boxes) < 2:
             zone_targets.append(None)
         else:
@@ -1165,45 +1112,30 @@ def _fix_header_content_alignment(
             zone_targets.append((content_left + content_right) // 2)
 
     # Check if any section actually needs moving
-    needs_move = False
-    for idx, (tl, tr, _ul, _ur, _txt) in enumerate(sections):
-        target = zone_targets[idx]
-        if target is None:
-            continue
-        cur_center = (tl + tr) / 2
-        if abs(cur_center - target) >= 5.0:
-            needs_move = True
-            break
-
+    needs_move = any(
+        t is not None and abs(hs.center - t) >= 5.0
+        for hs, t in zip(sections, zone_targets)
+    )
     if not needs_move:
         return 0
 
     # --- Rebuild both lines from scratch ---
     max_col = max(len(line_text), len(line_ul))
-    for idx, (_tl, _tr, _ul, _ur, _txt) in enumerate(sections):
-        target = zone_targets[idx]
-        if target is None:
-            continue
-        w = _tr - _tl + 1
-        new_tl = max(0, target - w // 2)
-        new_tr = new_tl + w
-        if new_tr > max_col:
-            max_col = new_tr
+    for hs, target in zip(sections, zone_targets):
+        if target is not None:
+            new_tr = max(0, target - hs.text_width // 2) + hs.text_width
+            if new_tr > max_col:
+                max_col = new_tr
 
     new_text = [" "] * max_col
     new_ul = [" "] * max_col
 
-    for idx, (tl, tr, ul, ur, txt) in enumerate(sections):
-        target = zone_targets[idx]
-        w = tr - tl + 1
-        if target is None:
-            # Keep at original position
-            new_tl = tl
-        else:
-            new_tl = max(0, target - w // 2)
+    for hs, target in zip(sections, zone_targets):
+        w = hs.text_width
+        new_tl = max(0, target - w // 2) if target is not None else hs.text_left
 
         # Copy text
-        for j, ch in enumerate(line_text[tl : tr + 1]):
+        for j, ch in enumerate(line_text[hs.text_left : hs.text_right + 1]):
             col = min(new_tl + j, max_col - 1)
             new_text[col] = ch
         # Write underline
@@ -1251,27 +1183,7 @@ def _fix_text_arrow(
             return 0
 
         new_col = (text_start + text_end) // 2
-        if new_col == old_col:
-            return 0
-
-        # Shift the ▼ through whitespace
-        step = 1 if new_col > old_col else -1
-        cur = old_col
-        while cur != new_col:
-            nxt = cur + step
-            line = lines[i]
-            if nxt < 0:
-                break
-            if nxt >= len(line):
-                line = line.ljust(nxt + 1)
-            if line[nxt] != " ":
-                break
-            chars = list(line)
-            chars[cur] = " "
-            chars[nxt] = "▼"
-            lines[i] = "".join(chars)
-            cur = nxt
-        return 1 if cur != old_col else 0
+        return _shift_char_in_whitespace(lines, i, old_col, new_col)
 
     return 0
 
