@@ -52,6 +52,15 @@ class SplitSpec:
 
 
 @dataclass
+class CornerSpec:
+    """A corner-turn arrow: from box, go right/left, then down to target box."""
+    id: str
+    from_id: str
+    to_id: str
+    direction: str = "right"  # "right" or "left"
+
+
+@dataclass
 class HeaderSpec:
     id: str
     text: str
@@ -63,6 +72,7 @@ class DiagramModel:
     boxes: dict[str, BoxSpec] = field(default_factory=dict)
     arrows: list[ArrowSpec] = field(default_factory=list)
     splits: list[SplitSpec] = field(default_factory=list)
+    corners: list[CornerSpec] = field(default_factory=list)
     headers: list[HeaderSpec] = field(default_factory=list)
     width: int = 0
     height: int = 0
@@ -81,6 +91,11 @@ class DiagramModel:
         s = SplitSpec(id, from_id, to_ids)
         self.splits.append(s)
         return s
+
+    def add_corner(self, id: str, from_id: str, to_id: str, direction: str = "right") -> CornerSpec:
+        c = CornerSpec(id, from_id, to_id, direction)
+        self.corners.append(c)
+        return c
 
     def add_header(self, id: str, text: str) -> HeaderSpec:
         h = HeaderSpec(id, text)
@@ -149,6 +164,23 @@ def layout_model(model: DiagramModel) -> None:
                     cx += dst.w + GAP
             model.height = max(model.height, sub_y + max(
                 model.boxes[tid].h for tid in s.to_ids if tid in model.boxes))
+
+    for c in model.corners:
+        if c.from_id in model.boxes and c.to_id in model.boxes:
+            src = model.boxes[c.from_id]
+            dst = model.boxes[c.to_id]
+            if dst.y == 0:
+                dst.y = src.y + src.h + 5  # gap + horizontal turn + vertical + arrow
+                if c.direction == "right":
+                    dst.x = src.x + src.w + 4
+                else:
+                    dst.x = max(0, src.x - dst.w - 4)
+                # Ensure non-overlapping
+                for other in model.boxes.values():
+                    if other is not dst and other.y == dst.y:
+                        if dst.x < other.x + other.w + GAP and other.x < dst.x + dst.w + GAP:
+                            dst.x = other.x + other.w + GAP
+                model.height = max(model.height, dst.y + dst.h)
 
 
 def _layout_row(model: DiagramModel, ids: list[str], y: int) -> None:
@@ -262,6 +294,67 @@ def render_model(model: DiagramModel) -> list[str]:
             if dst.y - 1 > bot_y and 0 <= dst.y - 1 < model.height:
                 if 0 <= a.col < model.width:
                     canvas[dst.y - 1][a.col] = AR
+
+    # Render corner turns
+    for c in model.corners:
+        if c.from_id in model.boxes and c.to_id in model.boxes:
+            src = model.boxes[c.from_id]
+            dst = model.boxes[c.to_id]
+            bot_y = src.y + src.h - 1
+            if bot_y >= model.height:
+                continue
+            src_center = src.x + src.w // 2
+            # T-junction on source bottom
+            if 0 <= bot_y < model.height and 0 <= src_center < model.width:
+                canvas[bot_y][src_center] = TD
+            # │ one line below T-junction
+            v1_y = bot_y + 1
+            if 0 <= v1_y < model.height and 0 <= src_center < model.width:
+                canvas[v1_y][src_center] = VL
+            # └ or ┘ on next line, turning toward target
+            turn_y = bot_y + 2
+            if c.direction == "right":
+                turn_col = src.x + src.w + 2
+                if 0 <= turn_y < model.height and 0 <= src_center < model.width:
+                    canvas[turn_y][src_center] = VL  # continuation
+                    # draw └ at src_center but this is wrong — └ should be at the exit
+                    # Simpler: horizontal line from src_center to turn_col, ending with ┐
+                # Actually: └ at src_center line, then ─...─, then │ down
+                # Redo: on turn_y, draw └ at src_center, then ─ to turn_col
+                if 0 <= turn_y < model.height and 0 <= src_center < model.width:
+                    canvas[turn_y][src_center] = BL
+                for col in range(src_center + 1, turn_col):
+                    if 0 <= turn_y < model.height and 0 <= col < model.width:
+                        canvas[turn_y][col] = HL
+                # At turn_col: │ going down, with ┐ above
+                if 0 <= turn_y < model.height and 0 <= turn_col < model.width:
+                    canvas[turn_y][turn_col] = BR
+                for r in range(turn_y + 1, dst.y):
+                    if 0 <= r < model.height and 0 <= turn_col < model.width:
+                        canvas[r][turn_col] = VL
+                if dst.y - 1 > turn_y and 0 <= dst.y - 1 < model.height:
+                    if 0 <= turn_col < model.width:
+                        canvas[dst.y - 1][turn_col] = AR
+            else:  # left
+                turn_col = max(2, src.x - 4)
+                # ┘ at src_center: │ from above turns left into ─
+                if 0 <= turn_y < model.height and 0 <= src_center < model.width:
+                    canvas[turn_y][src_center] = BR  # ┘
+                # ─ from turn_col+1 to src_center-1
+                for col in range(turn_col + 1, src_center):
+                    if 0 <= turn_y < model.height and 0 <= col < model.width:
+                        canvas[turn_y][col] = HL
+                # ┌ at turn_col: ─ from right turns down into │
+                if 0 <= turn_y < model.height and 0 <= turn_col < model.width:
+                    canvas[turn_y][turn_col] = TL  # ┌
+                # Vertical │ from turn_y+1 down to dst
+                for r in range(turn_y + 1, dst.y):
+                    if 0 <= r < model.height and 0 <= turn_col < model.width:
+                        canvas[r][turn_col] = VL
+                # Arrow ▼ at turn_col above dst
+                if dst.y - 1 > turn_y and 0 <= dst.y - 1 < model.height:
+                    if 0 <= turn_col < model.width:
+                        canvas[dst.y - 1][turn_col] = AR
 
     return ["".join(row).rstrip() for row in canvas]
 
@@ -388,6 +481,51 @@ def dsl_text_arrow_box(rng: random.Random) -> DiagramModel:
     return m
 
 
+def dsl_4way_fork(rng: random.Random) -> DiagramModel:
+    """A splits into B+C+D+E: 4-way fork."""
+    m = DiagramModel()
+    m.add_box("A", rng.randint(16, 24), 3, rng.choice(["Hub", "Router", ""]))
+    sub_w = rng.randint(5, 8)
+    targets = []
+    for i in range(4):
+        tid = chr(ord("B") + i)
+        m.add_box(tid, sub_w, 3, str(i + 1))
+        targets.append(tid)
+    m.add_split("s1", "A", targets)
+    return m
+
+
+def dsl_corner_right(rng: random.Random) -> DiagramModel:
+    """Source → corner turn right → target box below."""
+    m = DiagramModel()
+    m.add_box("A", rng.randint(8, 14), 3, rng.choice(["Source", ""]))
+    m.add_box("B", rng.randint(8, 14), rng.randint(3, 4), rng.choice(["Target", ""]))
+    m.add_corner("c1", "A", "B", "right")
+    return m
+
+
+def dsl_corner_left(rng: random.Random) -> DiagramModel:
+    """Source → corner turn left → target box below."""
+    m = DiagramModel()
+    m.add_box("A", rng.randint(8, 14), 3, rng.choice(["Source", ""]))
+    m.add_box("B", rng.randint(8, 14), rng.randint(3, 4), rng.choice(["Target", ""]))
+    m.add_corner("c1", "A", "B", "left")
+    return m
+
+
+def dsl_cascading_fork(rng: random.Random) -> DiagramModel:
+    """A splits into B + C, then C splits into D+E: two-stage fork."""
+    m = DiagramModel()
+    m.add_box("A", rng.randint(14, 20), 3, rng.choice(["Main", "Router1", ""]))
+    m.add_box("B", rng.randint(6, 10), 3, rng.choice(["Direct", ""]))
+    m.add_box("C", rng.randint(14, 20), 3, rng.choice(["Router2", ""]))
+    m.add_box("D", rng.randint(5, 8), 3, rng.choice(["X", ""]))
+    m.add_box("E", rng.randint(5, 8), 3, rng.choice(["Y", ""]))
+    m.add_split("s1", "A", ["B", "C"])
+    m.add_split("s2", "C", ["D", "E"])
+    return m
+
+
 DSL_GENERATORS = [
     dsl_single_box,
     dsl_vertical_flow,
@@ -398,6 +536,10 @@ DSL_GENERATORS = [
     dsl_header,
     dsl_dual_header,
     dsl_text_arrow_box,
+    dsl_4way_fork,
+    dsl_corner_right,
+    dsl_corner_left,
+    dsl_cascading_fork,
 ]
 
 

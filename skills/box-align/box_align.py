@@ -390,14 +390,14 @@ def check_t_junctions(grid: list[str], boxes: list[Box]) -> list[Issue]:
 
             if ch == "┬" and i + 1 < len(grid):
                 below = grid[i + 1]
-                if j >= len(below) or below[j] not in (VERTICALS + ARROWS):
+                if j >= len(below) or below[j] not in (VERTICALS + ARROWS + "─"):
                     issues.append(
                         Issue(
                             "t-junction",
                             i,
                             j,
                             f"┬ on box border has no connector below "
-                            f"(expected │ or ▼, found "
+                            f"(expected │, ▼, or ─, found "
                             f"{repr(below[j]) if j < len(below) else 'EOF'})",
                             fixable=False,
                             suggestion=f"Add │ or ▼ at L{i+2}:{j+1} below this T-junction",
@@ -405,7 +405,7 @@ def check_t_junctions(grid: list[str], boxes: list[Box]) -> list[Issue]:
                     )
             if ch == "┴" and i - 1 >= 0:
                 above = grid[i - 1]
-                if j >= len(above) or above[j] not in (VERTICALS + ARROWS):
+                if j >= len(above) or above[j] not in (VERTICALS + ARROWS + "─"):
                     issues.append(
                         Issue(
                             "t-junction",
@@ -441,6 +441,9 @@ def check_arrow_center(grid: list[str], boxes: list[Box]) -> list[Issue]:
                     break
             if left_wall > 0 and right_wall < len(line):
                 continue
+            # Skip arrows at the end of a horizontal corner turn (─ chain to left)
+            if j > 0 and line[j - 1] == "─":
+                continue
             # Find a box starting on the next line that contains this column
             best: Box | None = None
             for box in boxes:
@@ -459,6 +462,15 @@ def check_arrow_center(grid: list[str], boxes: list[Box]) -> list[Issue]:
                     and j < len(grid[i - 1])
                     and grid[i - 1][j] in VERTICALS
                 )
+                # Skip if │ above is part of a corner turn (┐ or ┌ two lines up)
+                if has_chain_above and i > 1 and j < len(grid[i - 2]):
+                    if grid[i - 2][j] in ("┐", "┌"):
+                        continue
+                # Skip if ▼ enters a box top at a T-junction (intentionally aimed)
+                if best is not None and j < len(grid[i + 1]):
+                    top_char = grid[i + 1][j]
+                    if top_char in TEES:
+                        continue
                 target_col = int(center)
                 suggestion = ""
                 if has_chain_above:

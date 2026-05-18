@@ -117,3 +117,128 @@ Edge cases: arrow branching, nested boxes, hierarchical headings, corner arrows.
     │Store A │ │Store B │
     └────────┘ └────────┘
 ```
+
+## Test C9: 4-way fork
+
+```text
+               SOURCE
+                 │
+                 ▼
+    ┌────────────┴────────────┐
+    │     Demultiplexer       │
+    └──┬──────┬──────┬─────┬──┘
+       │      │      │     │
+       ▼      ▼      ▼     ▼
+    ┌────┐ ┌────┐ ┌────┐ ┌────┐
+    │ W1 │ │ W2 │ │ W3 │ │ W4 │
+    └────┘ └────┘ └────┘ └────┘
+```
+
+## Test C10: Arrow turning right (down then right)
+
+```text
+    ┌──────────┐
+    │  Source  │
+    └────┬─────┘
+         │
+         └─────────────────┐
+                           │
+                      ┌────┴─────┐
+                      │  Target  │
+                      └──────────┘
+```
+
+## Test C11: Arrow turning left (down then left via horizontal)
+
+```text
+                   ┌──────────┐
+                   │  Source  │
+                   └────┬─────┘
+                        │
+              ┌─────────┘
+              │
+         ┌────┴─────┐
+         │  Target  │
+         └──────────┘
+```
+
+## Test C12: Arrow from left turning down
+
+```text
+    ┌──────────┐
+    │  Source  │──────────┐
+    └──────────┘          │
+                     ┌────┴─────┐
+                     │  Target  │
+                     └──────────┘
+```
+
+## Test C13: Double corner (down → right → down)
+
+```text
+    ┌──────────┐
+    │  Source  │
+    └────┬─────┘
+         │
+         └──────────┐
+                    │
+                    ├──────────────────┐
+                                       │
+                                  ┌────┴─────┐
+                                  │  Target  │
+                                  └──────────┘
+```
+
+## Test C14: 3-way fork with mixed corner arrows
+
+```text
+               HUB
+                │
+                ▼
+    ┌───────────┴───────────┐
+    │      Distributor      │
+    └──┬────────┬────────┬──┘
+       │        │        │
+       │        │        └─────────────────────┐
+       │        │                              │
+       ▼        ▼                              ▼
+    ┌────┐  ┌────┐  ┌──────────────────────────┐
+    │ A  │  │ B  │  │ C (far right)            │
+    └────┘  └────┘  └──────────────────────────┘
+```
+
+## Test C15: Two-stage cascading fork (split then split again)
+
+```text
+                MAIN
+                 │
+                 ▼
+    ┌────────────┴────────────┐
+    │     Stage 1 Router      │
+    └────┬──────────────┬─────┘
+         │              │
+         ▼              ▼
+    ┌─────────┐    ┌────┴──────────────────┐
+    │ Direct  │    │    Stage 2 Router     │
+    └─────────┘    └──┬───────┬───────┬────┘
+                      │       │       │
+                      ▼       ▼       ▼
+                   ┌────┐  ┌────┐  ┌────────┐
+                   │ X  │  │ Y  │  │   Z    │
+                   └────┘  └────┘  └────────┘
+```
+
+## Test C16: T-junction corner patterns (multiple corners sharing a line)
+
+```text
+    ┌──────────┐     ┌──────────┐     ┌──────────┐
+    │  Box A   │     │  Box B   │     │  Box C   │
+    └────┬─────┘     └────┬─────┘     └────┬─────┘
+         │                │                │
+         └───────┬────────┴──────┬─────────┘
+                 │                │
+                 ▼               ▼
+            ┌────────┐      ┌────────┐
+            │ Merge1 │      │ Merge2 │
+            └────────┘      └────────┘
+```
