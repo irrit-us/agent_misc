@@ -4,13 +4,14 @@ Collection of miscellaneous items for agents
 
 ### Structure
 
-[Config File templates](./configs/)
-
-[Runtime Constitution](./constitutions/)
-
-[Agent Workflow Graphs](./graphs/)
-
-[Agent MCPs](./mcps)
-
-[Agent Skills](./skills/)
+```
+.
+├── configs/                 # Config file templates
+├── constitutions/           # Runtime constitutions
+├── graphs/                  # Agent workflow graphs
+├── mcps/                    # Agent MCPs
+├── skills/                  # Agent skills
+│   └── box-align/           # Detect/fix box-drawing alignment in markdown
+└── README.md
+```
 
