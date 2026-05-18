@@ -1,8 +1,8 @@
-## Agent Misc
+# Agent Misc
 
 Collection of miscellaneous items for agents
 
-### Structure
+## Structure
 
 ```
 .
