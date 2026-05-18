@@ -11,7 +11,6 @@ Collection of miscellaneous items for agents
 ├── graphs/                  # Agent workflow graphs
 ├── mcps/                    # Agent MCPs
 ├── skills/                  # Agent skills
-│   └── box-align/           # Detect/fix box-drawing alignment in markdown
 └── README.md
 ```
 
