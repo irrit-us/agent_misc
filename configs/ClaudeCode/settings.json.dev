@@ -35,6 +35,7 @@
   },
   "awaySummaryEnabled": true,
   "skipDangerousModePermissionPrompt": true,
+  "skipWebFetchPreflight": true,
   "theme": "dark-daltonized",
   "editorMode": "normal",
   "verbose": false,

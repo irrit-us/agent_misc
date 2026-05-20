@@ -70,5 +70,6 @@
   "showTurnDuration": true,
   "teammateMode": "in-process",
   "terminalProgressBarEnabled": false,
-  "theme": "dark-daltonized"
+  "theme": "dark-daltonized",
+  "skipWebFetchPreflight": true
 }

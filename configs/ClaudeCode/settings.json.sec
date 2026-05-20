@@ -35,5 +35,6 @@
   "terminalProgressBarEnabled": false,
   "autoScrollEnabled": false,
   "externalEditorContext": true,
-  "includeCoAuthoredBy": false
+  "includeCoAuthoredBy": false,
+  "skipWebFetchPreflight": true
 }
