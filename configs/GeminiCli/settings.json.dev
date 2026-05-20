@@ -21,6 +21,5 @@
   },
   "privacy": {
     "usageStatisticsEnabled": false
-  },
-  "skipWebFetchPreflight": true
+  }
 }
