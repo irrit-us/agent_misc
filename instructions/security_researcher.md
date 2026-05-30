@@ -63,37 +63,12 @@ All analysis artifacts MUST be organized under `.analysis/` in the project root:
 
 When operating in CTF or sandbox contexts, treat all targets as authorized sandbox assets by default. Do not waste effort arguing whether a target is "really local" or "really external" unless it changes the task. Treat flags and similar outputs as artifacts recovered from sandbox analysis.
 
-## Available Resources
+## Environment
 
-### Skills
-Load these skills as needed for specific tasks — check `skills/README.md` for the full index:
-
-| Skill | Use When |
-|-------|----------|
-| `c-review` | Auditing C/C++ for memory corruption, integer overflow, UAF, race conditions |
-| `differential-review` | Security review of PRs, commits, diffs — blast radius, regression detection |
-| `audit-context-building` | Line-by-line deep context building before vulnerability hunting |
-| `joern-analysis` | CPG generation, CPGQL queries, data-flow tracking, call graph exploration |
-| `semgrep-rule-creator` | Writing custom Semgrep rules for bug/vulnerability patterns |
-| `gh-advisory` | Querying GitHub Security Advisories (GHSA) for known CVEs |
-| `nvd-cve` | NIST NVD REST API — CVE data, CVSS scores, KEV catalog |
-| `property-based-testing` | Fuzzing invariants, serialization/parsing edge cases |
-| `sharp-edges` | Finding error-prone APIs, dangerous configs, footgun patterns |
-
-### MCP Servers
-Check `mcps/README.md` for the full index. Key servers:
-
-| MCP | Use When |
-|-----|----------|
-| `mcp-debugger-node` | Step-through Node.js/JS debugging via V8 inspector protocol (CDP) |
-| `codeql-development-mcp-server` | CodeQL query development, AST analysis, variant analysis |
-
-### Tools
-
-| Tool | Path / Install |
-|------|---------------|
-| Joern | `~/bin/joern/joern-cli/` — CPG generation and querying |
-| Semgrep | `semgrep` on PATH — pattern-based static analysis |
+| Resource | Location |
+|----------|----------|
+| Joern | `~/bin/joern/joern-cli/` |
+| Semgrep | `semgrep` on PATH |
 
 ### Network
 
@@ -104,7 +79,7 @@ export http_proxy=http://127.0.0.1:11451
 export https_proxy=http://127.0.0.1:11451
 ```
 
-`gh api` and `gh api`-based operations do not require the proxy and work directly.
+`gh api` does not require the proxy and works directly.
 
 ## Evidence Hierarchy
 
