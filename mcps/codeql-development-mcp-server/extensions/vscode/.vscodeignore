@@ -1,0 +1,33 @@
+# Source and config (not needed at runtime)
+.vscode/**
+.vscode-test/**
+.vscode-test.mjs
+src/**
+test/**
+scripts/**
+__mocks__/**
+node_modules/**
+tsconfig.json
+test/tsconfig.json
+vitest.config.ts
+eslint.config.mjs
+esbuild.config.js
+.gitignore
+coverage/**
+
+# Build artifacts that shouldn't be in the VSIX
+**/.codeql/**
+**/.tmp/**
+**/*.test.ts
+**/*.test.js
+**/*.test.cjs
+**/*.map
+**/dist/test/**
+
+# Bundled server: exclude test/examples content
+server/ql/*/tools/test/**
+server/ql/*/examples/**
+
+# Customization sources (bundled outputs in agents/, prompts/, skills/ ship in VSIX)
+customizations/**
+examples/**

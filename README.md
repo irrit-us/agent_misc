@@ -22,3 +22,4 @@ Skills sourced from:
 - [trailofbits/skills](https://github.com/trailofbits/skills) — ask-questions-if-underspecified, audit-context-building, c-review, differential-review, gh-cli, modern-python, property-based-testing, semgrep-rule-creator, semgrep-rule-variant-creator, sharp-edges, skill-improver, trailmark
 - [pytorch/pytorch](https://github.com/pytorch/pytorch) — skill-writer
 - [debugmcp/mcp-debugger](https://github.com/debugmcp/mcp-debugger) — mcp-debugger-node (adapted for nvm multi-version Node.js debugging via V8 inspector protocol)
+- [advanced-security/codeql-development-mcp-server](https://github.com/advanced-security/codeql-development-mcp-server) — CodeQL MCP server for LLM-driven query development, AST analysis, and variant analysis
