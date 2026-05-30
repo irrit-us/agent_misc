@@ -6,7 +6,7 @@ allowed-tools: Agent AskUserQuestion SendMessage TaskCreate TaskUpdate TaskList 
 
 # C/C++ Security Review
 
-Runs in the main conversation (invoke via `/c-review:c-review`). Orchestrator owns the `Task*` ledger as bookkeeping for retries; workers and judges have no Task tools. Workers and judges are named plugin subagents (`c-review:c-review-worker`, `c-review:c-review-dedup-judge`, `c-review:c-review-fp-judge`); tool sets are declared in `plugins/c-review/agents/*.md`. Findings are exchanged via markdown-with-YAML files in a shared output directory.
+Runs in the main conversation (invoke via `/c-review:c-review`). Orchestrator owns the `Task*` ledger as bookkeeping for retries; workers and judges have no Task tools. Workers and judges are named skill subagents (`c-review:c-review-worker`, `c-review:c-review-dedup-judge`, `c-review:c-review-fp-judge`); tool sets are declared in `agents/*.md`. Findings are exchanged via markdown-with-YAML files in a shared output directory.
 
 ## When to Use
 
@@ -41,7 +41,7 @@ coordinator: write context.md → build_run_plan.py → TaskCreate × M
 
 Output directory contains: `context.md`, `plan.json`, `worker-prompts/`, `findings/`, `findings-index.d/` (per-worker shards), `findings-index.txt`, `run-summary.md`, `dedup-summary.md`, `fp-summary.md`, `REPORT.md`, `REPORT.sarif`.
 
-**Path convention:** set `${C_REVIEW_PLUGIN_ROOT}=${CLAUDE_PLUGIN_ROOT}` if that resolves (`Bash: ls "${CLAUDE_PLUGIN_ROOT}/prompts/clusters/buffer-write-sinks.md"`), otherwise `Bash: find ~/.claude -path '*/plugins/c-review/prompts/clusters/buffer-write-sinks.md' -print -quit`.
+**Path convention:** resolve `${C_REVIEW_ROOT}` to this skill's directory. Try `Bash: ls "${CLAUDE_PLUGIN_ROOT}/skills/c-review/prompts/clusters/buffer-write-sinks.md"` first, then fall back to `Bash: find ~/.claude -path '*/skills/c-review/prompts/clusters/buffer-write-sinks.md' -print -quit`, and finally `Bash: find . -path '*/skills/c-review/prompts/clusters/buffer-write-sinks.md' -print -quit`.
 
 **Scope convention:** keep two scopes separate throughout the run:
 
@@ -141,8 +141,8 @@ Write `${output_dir}/context.md` with: YAML frontmatter (`threat_model`, `severi
 Selection, filtering, path resolution, and spawn-prompt rendering are **delegated to the script** to prevent the "orchestrator paraphrases the spawn template and drops fields" failure mode:
 
 ```bash
-python3 "${C_REVIEW_PLUGIN_ROOT}/scripts/build_run_plan.py" \
-  --plugin-root "${C_REVIEW_PLUGIN_ROOT}" --output-dir "${output_dir}" \
+python3 "${C_REVIEW_ROOT}/scripts/build_run_plan.py" \
+  --plugin-root "${C_REVIEW_ROOT}" --output-dir "${output_dir}" \
   --threat-model "${threat_model}" --severity-filter "${severity_filter}" \
   --scope-subpath "${finding_scope_root:-.}" --context-roots "${context_roots:-.}" \
   --is-cpp "${is_cpp}" --is-posix "${is_posix}" --is-windows "${is_windows}"
@@ -260,7 +260,7 @@ Each judge's full protocol is its system prompt (`agents/c-review-{dedup,fp}-jud
 Spawn sequentially (dedup first, fp-judge sees only merged primaries):
 
 - `Agent(subagent_type="c-review:c-review-dedup-judge", description="Dedup judge", prompt=f"output_dir: {output_dir}")`
-- `Agent(subagent_type="c-review:c-review-fp-judge", description="FP + severity judge", prompt=f"output_dir: {output_dir}\nsarif_generator_path: {sarif_generator_path}")` — resolve `sarif_generator_path` to `${C_REVIEW_PLUGIN_ROOT}/scripts/generate_sarif.py`.
+- `Agent(subagent_type="c-review:c-review-fp-judge", description="FP + severity judge", prompt=f"output_dir: {output_dir}\nsarif_generator_path: {sarif_generator_path}")` — resolve `sarif_generator_path` to `${C_REVIEW_ROOT}/scripts/generate_sarif.py`.
 
 **Judge failure handling.** Same shape as Phase 7's classifier, applied to judge return text:
 
@@ -273,7 +273,7 @@ Spawn sequentially (dedup first, fp-judge sees only merged primaries):
 **Entry:** fp-judge returned, or the run aborted early. **Exit:** `${output_dir}/REPORT.sarif` exists.
 
 ```bash
-test -d "${output_dir}/findings" && python3 "${C_REVIEW_PLUGIN_ROOT}/scripts/generate_sarif.py" "${output_dir}"
+test -d "${output_dir}/findings" && python3 "${C_REVIEW_ROOT}/scripts/generate_sarif.py" "${output_dir}"
 ```
 
 Run unconditionally whenever `findings/` exists — generator is idempotent (full overwrite), emits `results: []` for zero-survivor runs, and handles partial runs (findings without `fp_verdict` are emitted as `LIKELY_TP` rather than being silently dropped). Always overwriting protects against the case where fp-judge crashed mid-write and left a corrupt `REPORT.sarif` on disk. Skip only if `${output_dir}/findings/` doesn't exist (Phase 2 failed). After this phase, update `${output_dir}/run-summary.md` with judge/SARIF status.
