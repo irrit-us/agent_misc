@@ -10,10 +10,13 @@ async function main(): Promise<void> {
   process.on("SIGINT", () => process.exit(0));
 
   await server.connect(transport);
-  console.error("mcp-debugger-node running via stdio");
+  await server.sendLoggingMessage({
+    level: "info",
+    data: "mcp-debugger-node: ready — 20 tools available for Node.js step-through debugging via V8 inspector protocol (CDP)",
+  });
 }
 
 main().catch((error) => {
-  console.error("Fatal error:", error);
+  console.error("mcp-debugger-node fatal:", error);
   process.exit(1);
 });
