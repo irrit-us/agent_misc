@@ -7,7 +7,7 @@ Collection of miscellaneous items for agents
 ```
 .
 ├── configs/                 # Config file templates
-├── constitutions/           # Runtime constitutions
+├── instructions/            # Runtime instruction profiles
 ├── graphs/                  # Agent workflow graphs
 ├── mcps/                    # Agent MCPs
 ├── skills/                  # Agent skills
