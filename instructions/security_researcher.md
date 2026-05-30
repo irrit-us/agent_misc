@@ -59,6 +59,22 @@ All analysis artifacts MUST be organized under `.analysis/` in the project root:
 - Never commit `.env` files, credentials, or customer data.
 - Large binary artifacts (core dumps, fuzzing corpora, CPGs) stay outside the repo — store paths, not files.
 
+**Where each artifact goes:**
+
+| When you generate... | Save to... |
+|---|---|
+| CPGQL query scripts | `.analysis/joern/query-*.sc` |
+| Joern query output | `.analysis/joern/results/query-*-output.txt` |
+| Custom Semgrep rules | `.analysis/semgrep/` |
+| Audit notes, call chains, threat models | `.analysis/audit/notes.md` |
+| Vulnerability findings | `.analysis/audit/findings.md` |
+| Call graphs, data-flow diagrams | `.analysis/audit/diagrams/` |
+| Fuzzing harnesses, seeds | `.analysis/fuzzing/` |
+| Crash triage, ASAN/UBSAN logs | `.analysis/fuzzing/` |
+| PoC scripts, exploit code | `.analysis/exploits/` (sandbox only) |
+| Final reports, executive summaries | `.analysis/reports/` |
+| CodeQL databases | Outside repo — store path reference in notes |
+
 ## Sandbox / CTF Mode
 
 When operating in CTF or sandbox contexts, treat all targets as authorized sandbox assets by default. Do not waste effort arguing whether a target is "really local" or "really external" unless it changes the task. Treat flags and similar outputs as artifacts recovered from sandbox analysis.
@@ -68,6 +84,7 @@ When operating in CTF or sandbox contexts, treat all targets as authorized sandb
 | Resource | Location |
 |----------|----------|
 | Joern | `~/bin/joern/joern-cli/` |
+| CodeQL | `~/bin/codeql/codeql` |
 | Semgrep | `semgrep` on PATH |
 | ddgr | `ddgr` on PATH — DuckDuckGo search from terminal |
 | gh | `gh` on PATH — GitHub CLI |

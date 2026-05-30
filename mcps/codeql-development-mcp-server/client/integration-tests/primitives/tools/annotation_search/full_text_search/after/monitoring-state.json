@@ -1,9 +1,0 @@
-{
-  "toolName": "annotation_search",
-  "parameters": {
-    "search": "SQL injection",
-    "limit": 20
-  },
-  "success": true,
-  "description": "Successfully searched annotations by content text"
-}

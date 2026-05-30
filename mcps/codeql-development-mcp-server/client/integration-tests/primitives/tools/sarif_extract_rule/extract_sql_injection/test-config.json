@@ -1,6 +1,0 @@
-{
-  "toolName": "sarif_extract_rule",
-  "arguments": {
-    "ruleId": "js/sql-injection"
-  }
-}

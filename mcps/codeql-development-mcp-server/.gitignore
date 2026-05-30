@@ -19,8 +19,6 @@ codeql-development-mcp-server.code-workspace
 
 ## Globs to ignore
 *.log
-# Allow *.log files committed as test fixtures
-!extensions/vscode/test/fixtures/**/*.log
 *.pid
 *.swp
 *.swo
@@ -47,12 +45,8 @@ codeql-development-mcp-server.code-workspace
 # The 'codeql test run` command generates `<QueryBaseName>.testproj` test database directories
 *.testproj
 
-# Prevent accidentally committing integration test output files in root directory
-# These should only be in client/integration-tests/primitives/tools/*/after/ directories
+# Prevent accidentally committing integration test output files
 /evaluator-log.json
-/client/query-results/
-/client/query-results.bqrs
-/client/query-results.sarif
 /query-results/
 /query-results.bqrs
 /query-results.sarif

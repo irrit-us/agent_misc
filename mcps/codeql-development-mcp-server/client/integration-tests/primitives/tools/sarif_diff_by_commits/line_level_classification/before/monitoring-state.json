@@ -1,5 +1,0 @@
-{
-  "toolName": "sarif_diff_by_commits",
-  "expectedSuccess": true,
-  "description": "Test sarif_diff_by_commits line-level classification with empty diff"
-}
