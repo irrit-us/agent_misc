@@ -14,7 +14,6 @@ import {
   EvaluateExpressionSchema,
   GetSourceContextSchema,
   PauseExecutionSchema,
-  SessionState,
   type CreateDebugSessionInput,
   type StartDebuggingInput,
   type SetBreakpointInput,
@@ -25,14 +24,17 @@ import {
   type GetScopesInput,
   type EvaluateExpressionInput,
   type GetSourceContextInput,
+  type StackFrame,
 } from "./types.js";
 import { listNvmVersions, getCurrentNvmVersion } from "./nvm-resolver.js";
 
 const NoInputSchema = z.object({}).strict();
 
 const sessionManager = new SessionManager();
-const scopeObjectIds = new Map<string, number>(); // sessionId:scopeObjectId → number
+const scopeObjectIds = new Map<string, number>();
 let nextScopeRef = 1;
+
+// --- Shared helpers ---
 
 function assignScopeRef(sessionId: string, objectId: string): number {
   const key = `${sessionId}:${objectId}`;
@@ -51,6 +53,178 @@ function getObjectIdByRef(sessionId: string, ref: number): string | undefined {
   return undefined;
 }
 
+function formatTopFrame(frame: StackFrame | undefined) {
+  if (!frame) return null;
+  return { name: frame.name, file: frame.file, line: frame.line, column: frame.column };
+}
+
+function formatPauseResult(sessionId: string, client: ReturnType<typeof sessionManager.getClient>) {
+  const frames = client.getCachedFrames();
+  return {
+    sessionId,
+    paused: frames.length > 0,
+    topFrame: formatTopFrame(frames[0]),
+  };
+}
+
+function json(text: unknown) {
+  return [{ type: "text" as const, text: JSON.stringify(text, null, 2) }];
+}
+
+function errorResponse(context: string, err: unknown) {
+  return {
+    content: [
+      {
+        type: "text" as const,
+        text: `Error ${context}: ${err instanceof Error ? err.message : String(err)}`,
+      },
+    ],
+  };
+}
+
+// --- Descriptions ---
+
+const DESC_START_DEBUGGING = `Launch a Node.js script in debug mode and attach the V8 inspector.
+
+Spawns the script at scriptPath using the Node.js version selected during session creation. Connects via the V8 inspector protocol (CDP) over WebSocket and pauses at the entry point.
+
+Args:
+  - sessionId (string): Session ID from create_debug_session
+  - scriptPath (string): Absolute path to the Node.js script to debug
+  - args (string[], optional): Command-line arguments for the script
+  - stopOnEntry (boolean, default: true): Pause immediately when the script starts
+  - justMyCode (boolean, default: true): Skip node_modules/Node internals in stack traces
+
+Returns:
+  {
+    sessionId: string,
+    state: "RUNNING" | "PAUSED" | "TERMINATED" | "ERROR",
+    scriptPath: string,
+    paused: boolean,
+    topFrame: { name: string, file: string, line: number, column: number } | null
+  }
+
+After starting, use get_stack_trace to see where execution paused, then step_over/step_into/step_out or continue_execution. Set breakpoints with set_breakpoint before continuing.
+
+Error Handling:
+  - Returns "Session X not found" if sessionId is invalid
+  - Returns "Inspector not ready" if the node process fails to start its debug port
+  - Returns nvm-related errors if the selected Node version is not installed`;
+
+const DESC_STEP_OVER = `Execute the next statement without stepping into function calls.
+
+If the current line contains a function call, the entire call executes and the debugger pauses on the next line. Use this to skip over uninteresting function internals.
+
+Args:
+  - sessionId (string): Session ID
+
+Returns:
+  {
+    sessionId: string,
+    paused: boolean,
+    topFrame: { name: string, file: string, line: number, column: number } | null
+  }
+
+The response includes the new pause location so agents can keep their place automatically.
+
+Error Handling:
+  - Returns an error message if the session is not paused or not found`;
+
+const DESC_STEP_INTO = `Step into the next function call on the current line.
+
+If the current line calls a function, execution enters that function and pauses at its first statement. If there is no function call, behaves like step_over.
+
+Args:
+  - sessionId (string): Session ID
+
+Returns:
+  {
+    sessionId: string,
+    paused: boolean,
+    topFrame: { name: string, file: string, line: number, column: number } | null
+  }
+
+Error Handling:
+  - Returns an error message if the session is not paused or not found`;
+
+const DESC_STEP_OUT = `Step out of the current function to its caller.
+
+Resumes execution until the current function returns, then pauses at the call site.
+
+Args:
+  - sessionId (string): Session ID
+
+Returns:
+  {
+    sessionId: string,
+    paused: boolean,
+    topFrame: { name: string, file: string, line: number, column: number } | null
+  }
+
+Error Handling:
+  - Returns an error message if the session is not paused or not found`;
+
+const DESC_SET_BREAKPOINT = `Set a breakpoint at a specific file and line.
+
+When execution reaches the specified location, the debugger pauses for inspection. Optionally provide a condition expression that evaluates in the breakpoint's scope — the breakpoint only triggers when the condition is truthy.
+
+Args:
+  - sessionId (string): Session ID
+  - url (string): File URL (e.g. 'file:///absolute/path/to/script.js')
+  - line (number): 0-based line number per CDP convention
+  - condition (string, optional): JavaScript expression evaluated at breakpoint scope
+
+Returns:
+  {
+    id: string,           // CDP breakpoint ID (e.g. "1:3:0:file:///path/to/script.js")
+    url: string,          // File URL
+    line: number,         // 0-based line
+    condition?: string,   // Conditional expression if provided
+    verified: boolean     // True if CDP confirmed the location is valid
+  }
+
+Note: Breakpoints use exact URL matching, not regex. Use the same URL format that appears in get_stack_trace responses.
+
+Error Handling:
+  - Returns an error if the session is not found or CDP rejects the location`;
+
+const DESC_CONTINUE = `Resume script execution after a pause.
+
+Execution continues until the next breakpoint is hit, the next Debugger.pause() call, or the script completes. Waits briefly (2s) after resuming to detect if a breakpoint was hit immediately.
+
+Args:
+  - sessionId (string): Session ID
+
+Returns:
+  {
+    sessionId: string,
+    state: string,
+    paused: boolean,        // True if execution paused at a breakpoint
+    topFrame: { name, file, line, column } | null
+  }
+
+Use after setting breakpoints or inspecting state at a pause location. If the script runs to completion, state will be TERMINATED.
+
+Error Handling:
+  - Returns an error if the session is not found`;
+
+const DESC_PAUSE = `Pause a running script to inspect state.
+
+Sends Debugger.pause() via CDP to interrupt execution. Once paused, you can inspect stack frames, scopes, variables, and evaluate expressions.
+
+Args:
+  - sessionId (string): Session ID
+
+Returns:
+  {
+    sessionId: string,
+    paused: boolean,
+    topFrame: { name: string, file: string, line: number, column: number } | null
+  }
+
+Error Handling:
+  - Returns an error if the session is not found`;
+
 export function createServer(): McpServer {
   const server = new McpServer({
     name: "mcp-debugger-node",
@@ -62,11 +236,10 @@ export function createServer(): McpServer {
     "create_debug_session",
     {
       title: "Create Debug Session",
-      description: `Create a new Node.js debug session with optional nvm-based Node.js version selection.
-
-This creates a debug session that can be used to launch and debug Node.js scripts. Use nodeVersion to specify which Node.js version to use (e.g. '22', '22.11.0', 'lts/iron'). If omitted, uses the current default nvm version.
-
-Returns the session ID and metadata needed for subsequent debug operations.`,
+      description:
+        "Create a new Node.js debug session with optional nvm-based Node.js version selection. " +
+        "Use nodeVersion to specify which Node.js version to use (e.g. '22', '22.11.0', 'lts/iron'). " +
+        "If omitted, uses the current default nvm version. Returns the session ID for subsequent debug operations.",
       inputSchema: CreateDebugSessionSchema,
       annotations: {
         readOnlyHint: false,
@@ -82,29 +255,18 @@ Returns the session ID and metadata needed for subsequent debug operations.`,
           content: [
             {
               type: "text",
-              text: JSON.stringify(
-                {
-                  sessionId: session.id,
-                  name: session.name,
-                  state: session.state,
-                  nodeVersion: session.nodeVersion || getCurrentNvmVersion(),
-                  createdAt: session.createdAt.toISOString(),
-                },
-                null,
-                2
-              ),
+              text: JSON.stringify({
+                sessionId: session.id,
+                name: session.name,
+                state: session.state,
+                nodeVersion: session.nodeVersion?.version || getCurrentNvmVersion(),
+                createdAt: session.createdAt.toISOString(),
+              }),
             },
           ],
         };
-      } catch (error) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Error creating debug session: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
+      } catch (err) {
+        return errorResponse("creating debug session", err);
       }
     }
   );
@@ -115,7 +277,8 @@ Returns the session ID and metadata needed for subsequent debug operations.`,
     {
       title: "List NVM Versions",
       description:
-        "List all Node.js versions installed via nvm. Shows the path and whether each version is the current default.",
+        "List all Node.js versions installed via nvm with their paths and default status. " +
+        "Use this to discover available versions before creating a debug session with a specific nodeVersion.",
       inputSchema: NoInputSchema,
       annotations: {
         readOnlyHint: true,
@@ -127,18 +290,9 @@ Returns the session ID and metadata needed for subsequent debug operations.`,
     async () => {
       try {
         const versions = listNvmVersions();
-        return {
-          content: [{ type: "text", text: JSON.stringify(versions, null, 2) }],
-        };
-      } catch (error) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Error listing nvm versions: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
+        return { content: json(versions) };
+      } catch (err) {
+        return errorResponse("listing nvm versions", err);
       }
     }
   );
@@ -148,7 +302,10 @@ Returns the session ID and metadata needed for subsequent debug operations.`,
     "list_supported_languages",
     {
       title: "List Supported Languages",
-      description: "List the languages and runtimes supported by this debugger. Currently Node.js/JavaScript only.",
+      description:
+        "List the languages and runtimes supported by this debugger (Node.js/JavaScript). " +
+        "Returns capabilities including launch, attach, breakpoints, step-through, variable-inspection, " +
+        "expression-evaluation, and multi-version support via nvm.",
       inputSchema: NoInputSchema,
       annotations: {
         readOnlyHint: true,
@@ -158,24 +315,23 @@ Returns the session ID and metadata needed for subsequent debug operations.`,
       },
     },
     async () => {
-      const info = [
-        {
-          language: "javascript",
-          displayName: "Node.js / JavaScript",
-          version: process.version,
-          capabilities: [
-            "launch",
-            "attach",
-            "breakpoints",
-            "step-through",
-            "variable-inspection",
-            "expression-evaluation",
-            "multi-version (nvm)",
-          ],
-        },
-      ];
       return {
-        content: [{ type: "text", text: JSON.stringify(info, null, 2) }],
+        content: json([
+          {
+            language: "javascript",
+            displayName: "Node.js / JavaScript",
+            version: process.version,
+            capabilities: [
+              "launch",
+              "attach",
+              "breakpoints",
+              "step-through",
+              "variable-inspection",
+              "expression-evaluation",
+              "multi-version (nvm)",
+            ],
+          },
+        ]),
       };
     }
   );
@@ -185,7 +341,9 @@ Returns the session ID and metadata needed for subsequent debug operations.`,
     "list_debug_sessions",
     {
       title: "List Debug Sessions",
-      description: "List all active debug sessions with their state and metadata.",
+      description:
+        "List all active debug sessions with their state, Node version, script path, " +
+        "and active breakpoints. Use this to find session IDs for subsequent operations.",
       inputSchema: NoInputSchema,
       annotations: {
         readOnlyHint: true,
@@ -204,9 +362,7 @@ Returns the session ID and metadata needed for subsequent debug operations.`,
         createdAt: s.createdAt.toISOString(),
         breakpoints: sessionManager.getBreakpoints(s.id),
       }));
-      return {
-        content: [{ type: "text", text: JSON.stringify(sessions, null, 2) }],
-      };
+      return { content: json(sessions) };
     }
   );
 
@@ -215,18 +371,7 @@ Returns the session ID and metadata needed for subsequent debug operations.`,
     "start_debugging",
     {
       title: "Start Debugging",
-      description: `Launch a Node.js script in debug mode and attach the debugger.
-
-This spawns the script at scriptPath using the Node.js version selected during session creation. It connects via V8 inspector protocol and pauses execution at the entry point.
-
-Args:
-  - sessionId: Session ID from create_debug_session
-  - scriptPath: Absolute path to the Node.js script
-  - args: Command-line arguments for the script
-  - stopOnEntry: Pause immediately on start (default: true)
-  - justMyCode: Skip node_modules/internals in stack traces (default: true)
-
-After starting, use get_stack_trace to see where execution paused, then step_over/step_into/step_out or continue_execution.`,
+      description: DESC_START_DEBUGGING,
       inputSchema: StartDebuggingSchema,
       annotations: {
         readOnlyHint: false,
@@ -242,45 +387,20 @@ After starting, use get_stack_trace to see where execution paused, then step_ove
           stopOnEntry: params.stopOnEntry,
           justMyCode: params.justMyCode,
         });
-
         const session = sessionManager.getSession(params.sessionId);
         const client = sessionManager.getClient(params.sessionId);
         const frames = client.getCachedFrames();
-
         return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify(
-                {
-                  sessionId: params.sessionId,
-                  state: session?.state,
-                  scriptPath: params.scriptPath,
-                  paused: frames.length > 0,
-                  topFrame: frames[0]
-                    ? {
-                        name: frames[0].name,
-                        file: frames[0].file,
-                        line: frames[0].line,
-                        column: frames[0].column,
-                      }
-                    : null,
-                },
-                null,
-                2
-              ),
-            },
-          ],
+          content: json({
+            sessionId: params.sessionId,
+            state: session?.state,
+            scriptPath: params.scriptPath,
+            paused: frames.length > 0,
+            topFrame: formatTopFrame(frames[0]),
+          }),
         };
-      } catch (error) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Error starting debug session: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
+      } catch (err) {
+        return errorResponse("starting debug session", err);
       }
     }
   );
@@ -290,9 +410,10 @@ After starting, use get_stack_trace to see where execution paused, then step_ove
     "attach_to_process",
     {
       title: "Attach to Process",
-      description: `Attach to a running Node.js process via its debug port.
-
-The target process must have been started with --inspect or --inspect-brk flag.`,
+      description:
+        "Attach to a running Node.js process via its debug port. " +
+        "The target process must have been started with --inspect or --inspect-brk. " +
+        "Use this to debug an already-running server or long-lived process without restarting it.",
       inputSchema: AttachToProcessSchema,
       annotations: {
         readOnlyHint: false,
@@ -306,26 +427,14 @@ The target process must have been started with --inspect or --inspect-brk flag.`
         await sessionManager.attachToProcess(params.sessionId, params.port);
         const session = sessionManager.getSession(params.sessionId);
         return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({
-                sessionId: params.sessionId,
-                state: session?.state,
-                attachedPort: params.port,
-              }),
-            },
-          ],
+          content: json({
+            sessionId: params.sessionId,
+            state: session?.state,
+            attachedPort: params.port,
+          }),
         };
-      } catch (error) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Error attaching to process: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
+      } catch (err) {
+        return errorResponse("attaching to process", err);
       }
     }
   );
@@ -335,7 +444,9 @@ The target process must have been started with --inspect or --inspect-brk flag.`
     "detach_from_process",
     {
       title: "Detach from Process",
-      description: "Detach from a running Node.js process without killing it. The process continues running.",
+      description:
+        "Detach from a running Node.js process without killing it. " +
+        "The process continues running independently. The session returns to CREATED state and can be reused.",
       inputSchema: SessionIdSchema,
       annotations: {
         readOnlyHint: false,
@@ -349,25 +460,10 @@ The target process must have been started with --inspect or --inspect-brk flag.`
         await sessionManager.detachFromProcess(params.sessionId);
         const session = sessionManager.getSession(params.sessionId);
         return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({
-                sessionId: params.sessionId,
-                state: session?.state,
-              }),
-            },
-          ],
+          content: json({ sessionId: params.sessionId, state: session?.state }),
         };
-      } catch (error) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Error detaching: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
+      } catch (err) {
+        return errorResponse("detaching", err);
       }
     }
   );
@@ -377,11 +473,7 @@ The target process must have been started with --inspect or --inspect-brk flag.`
     "set_breakpoint",
     {
       title: "Set Breakpoint",
-      description: `Set a breakpoint at a specific file and line.
-
-The url should be the full file:// URL of the source file. Line numbers are 0-based (matching CDP convention).
-
-Optionally provide a condition expression that, when evaluated, determines whether the breakpoint triggers.`,
+      description: DESC_SET_BREAKPOINT,
       inputSchema: SetBreakpointSchema,
       annotations: {
         readOnlyHint: false,
@@ -398,18 +490,9 @@ Optionally provide a condition expression that, when evaluated, determines wheth
           params.line,
           params.condition
         );
-        return {
-          content: [{ type: "text", text: JSON.stringify(bp, null, 2) }],
-        };
-      } catch (error) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Error setting breakpoint: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
+        return { content: json(bp) };
+      } catch (err) {
+        return errorResponse("setting breakpoint", err);
       }
     }
   );
@@ -419,7 +502,7 @@ Optionally provide a condition expression that, when evaluated, determines wheth
     "step_over",
     {
       title: "Step Over",
-      description: "Execute the next statement without stepping into function calls.",
+      description: DESC_STEP_OVER,
       inputSchema: SessionIdSchema,
       annotations: {
         readOnlyHint: false,
@@ -433,35 +516,9 @@ Optionally provide a condition expression that, when evaluated, determines wheth
         const client = sessionManager.getClient(params.sessionId);
         await client.stepOver();
         await sessionManager.waitForPause(params.sessionId);
-        const frames = client.getCachedFrames();
-        return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({
-                sessionId: params.sessionId,
-                paused: frames.length > 0,
-                topFrame: frames[0]
-                  ? {
-                      name: frames[0].name,
-                      file: frames[0].file,
-                      line: frames[0].line,
-                      column: frames[0].column,
-                    }
-                  : null,
-              }),
-            },
-          ],
-        };
-      } catch (error) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Error stepping over: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
+        return { content: json(formatPauseResult(params.sessionId, client)) };
+      } catch (err) {
+        return errorResponse("stepping over", err);
       }
     }
   );
@@ -471,7 +528,7 @@ Optionally provide a condition expression that, when evaluated, determines wheth
     "step_into",
     {
       title: "Step Into",
-      description: "Step into the next function call.",
+      description: DESC_STEP_INTO,
       inputSchema: SessionIdSchema,
       annotations: {
         readOnlyHint: false,
@@ -485,35 +542,9 @@ Optionally provide a condition expression that, when evaluated, determines wheth
         const client = sessionManager.getClient(params.sessionId);
         await client.stepInto();
         await sessionManager.waitForPause(params.sessionId);
-        const frames = client.getCachedFrames();
-        return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({
-                sessionId: params.sessionId,
-                paused: frames.length > 0,
-                topFrame: frames[0]
-                  ? {
-                      name: frames[0].name,
-                      file: frames[0].file,
-                      line: frames[0].line,
-                      column: frames[0].column,
-                    }
-                  : null,
-              }),
-            },
-          ],
-        };
-      } catch (error) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Error stepping into: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
+        return { content: json(formatPauseResult(params.sessionId, client)) };
+      } catch (err) {
+        return errorResponse("stepping into", err);
       }
     }
   );
@@ -523,7 +554,7 @@ Optionally provide a condition expression that, when evaluated, determines wheth
     "step_out",
     {
       title: "Step Out",
-      description: "Step out of the current function to the caller.",
+      description: DESC_STEP_OUT,
       inputSchema: SessionIdSchema,
       annotations: {
         readOnlyHint: false,
@@ -537,35 +568,9 @@ Optionally provide a condition expression that, when evaluated, determines wheth
         const client = sessionManager.getClient(params.sessionId);
         await client.stepOut();
         await sessionManager.waitForPause(params.sessionId);
-        const frames = client.getCachedFrames();
-        return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({
-                sessionId: params.sessionId,
-                paused: frames.length > 0,
-                topFrame: frames[0]
-                  ? {
-                      name: frames[0].name,
-                      file: frames[0].file,
-                      line: frames[0].line,
-                      column: frames[0].column,
-                    }
-                  : null,
-              }),
-            },
-          ],
-        };
-      } catch (error) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Error stepping out: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
+        return { content: json(formatPauseResult(params.sessionId, client)) };
+      } catch (err) {
+        return errorResponse("stepping out", err);
       }
     }
   );
@@ -575,7 +580,7 @@ Optionally provide a condition expression that, when evaluated, determines wheth
     "continue_execution",
     {
       title: "Continue Execution",
-      description: "Resume script execution until the next breakpoint or completion.",
+      description: DESC_CONTINUE,
       inputSchema: SessionIdSchema,
       annotations: {
         readOnlyHint: false,
@@ -588,39 +593,19 @@ Optionally provide a condition expression that, when evaluated, determines wheth
       try {
         const client = sessionManager.getClient(params.sessionId);
         await client.resume();
-        // Wait briefly to see if we hit a breakpoint
         await sessionManager.waitForPause(params.sessionId, 2000);
         const frames = client.getCachedFrames();
         const session = sessionManager.getSession(params.sessionId);
         return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({
-                sessionId: params.sessionId,
-                state: session?.state,
-                paused: frames.length > 0,
-                topFrame: frames[0]
-                  ? {
-                      name: frames[0].name,
-                      file: frames[0].file,
-                      line: frames[0].line,
-                      column: frames[0].column,
-                    }
-                  : null,
-              }),
-            },
-          ],
+          content: json({
+            sessionId: params.sessionId,
+            state: session?.state,
+            paused: frames.length > 0,
+            topFrame: formatTopFrame(frames[0]),
+          }),
         };
-      } catch (error) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Error continuing: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
+      } catch (err) {
+        return errorResponse("continuing", err);
       }
     }
   );
@@ -630,7 +615,7 @@ Optionally provide a condition expression that, when evaluated, determines wheth
     "pause_execution",
     {
       title: "Pause Execution",
-      description: "Pause a running script to inspect state, set breakpoints, or evaluate expressions.",
+      description: DESC_PAUSE,
       inputSchema: PauseExecutionSchema,
       annotations: {
         readOnlyHint: false,
@@ -644,35 +629,9 @@ Optionally provide a condition expression that, when evaluated, determines wheth
         const client = sessionManager.getClient(params.sessionId);
         await client.pause();
         await sessionManager.waitForPause(params.sessionId);
-        const frames = client.getCachedFrames();
-        return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({
-                sessionId: params.sessionId,
-                paused: frames.length > 0,
-                topFrame: frames[0]
-                  ? {
-                      name: frames[0].name,
-                      file: frames[0].file,
-                      line: frames[0].line,
-                      column: frames[0].column,
-                    }
-                  : null,
-              }),
-            },
-          ],
-        };
-      } catch (error) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Error pausing: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
+        return { content: json(formatPauseResult(params.sessionId, client)) };
+      } catch (err) {
+        return errorResponse("pausing", err);
       }
     }
   );
@@ -682,7 +641,9 @@ Optionally provide a condition expression that, when evaluated, determines wheth
     "list_threads",
     {
       title: "List Threads",
-      description: "List execution threads. Node.js is single-threaded so this returns a single 'main' thread.",
+      description:
+        "List execution threads in the debug session. Node.js is single-threaded so this " +
+        "always returns a single 'main' thread with the current session state.",
       inputSchema: SessionIdSchema,
       annotations: {
         readOnlyHint: true,
@@ -694,15 +655,10 @@ Optionally provide a condition expression that, when evaluated, determines wheth
     async (params: { sessionId: string }) => {
       const session = sessionManager.getSession(params.sessionId);
       return {
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify({
-              sessionId: params.sessionId,
-              threads: [{ id: 0, name: "main", state: session?.state }],
-            }),
-          },
-        ],
+        content: json({
+          sessionId: params.sessionId,
+          threads: [{ id: 0, name: "main", state: session?.state }],
+        }),
       };
     }
   );
@@ -712,9 +668,10 @@ Optionally provide a condition expression that, when evaluated, determines wheth
     "get_variables",
     {
       title: "Get Variables",
-      description: `Get the properties of a variable or scope object.
-
-Use the variablesReference value returned from get_scopes, get_local_variables, or get_stack_trace to drill into object properties, array elements, or scope variables.`,
+      description:
+        "Get the properties of a variable or scope object by variablesReference. " +
+        "Use variablesReference values returned from get_scopes, get_local_variables, or evaluate_expression " +
+        "to drill into object properties, array elements, or scope contents.",
       inputSchema: GetVariablesSchema,
       annotations: {
         readOnlyHint: true,
@@ -729,14 +686,9 @@ Use the variablesReference value returned from get_scopes, get_local_variables, 
         const objectId = getObjectIdByRef(params.sessionId, params.variablesReference);
         if (!objectId) {
           return {
-            content: [
-              {
-                type: "text",
-                text: JSON.stringify({
-                  error: `No object found for variablesReference ${params.variablesReference}. The debug session may have resumed.`,
-                }),
-              },
-            ],
+            content: json({
+              error: `No object found for variablesReference ${params.variablesReference}. The debug session may have resumed.`,
+            }),
           };
         }
         const props = await client.getProperties(objectId);
@@ -748,18 +700,9 @@ Use the variablesReference value returned from get_scopes, get_local_variables, 
             ? assignScopeRef(params.sessionId, p.objectId)
             : 0,
         }));
-        return {
-          content: [{ type: "text", text: JSON.stringify(variables, null, 2) }],
-        };
-      } catch (error) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Error getting variables: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
+        return { content: json(variables) };
+      } catch (err) {
+        return errorResponse("getting variables", err);
       }
     }
   );
@@ -769,7 +712,10 @@ Use the variablesReference value returned from get_scopes, get_local_variables, 
     "get_local_variables",
     {
       title: "Get Local Variables",
-      description: "Get all local variables in the current stack frame when execution is paused.",
+      description:
+        "Get all local variables in the current (topmost) stack frame when execution is paused. " +
+        "Returns name, value, type, and a variablesReference for each variable — use get_variables " +
+        "to drill into objects and arrays.",
       inputSchema: GetLocalVariablesSchema,
       annotations: {
         readOnlyHint: true,
@@ -784,29 +730,15 @@ Use the variablesReference value returned from get_scopes, get_local_variables, 
         const frames = client.getCachedFrames();
         if (frames.length === 0) {
           return {
-            content: [
-              {
-                type: "text",
-                text: JSON.stringify({ error: "Not paused — no stack frames available" }),
-              },
-            ],
+            content: json({ error: "Not paused — no stack frames available" }),
           };
         }
-
-        // Find the local scope
-        const topFrame = frames[0];
-        const localScope = topFrame.scopeChain.find((s) => s.type === "local");
+        const localScope = frames[0].scopeChain.find((s) => s.type === "local");
         if (!localScope) {
           return {
-            content: [
-              {
-                type: "text",
-                text: JSON.stringify({ error: "No local scope found" }),
-              },
-            ],
+            content: json({ error: "No local scope found in current frame" }),
           };
         }
-
         const props = await client.getProperties(localScope.objectId);
         const variables = props.map((p) => ({
           name: p.name,
@@ -816,19 +748,9 @@ Use the variablesReference value returned from get_scopes, get_local_variables, 
             ? assignScopeRef(params.sessionId, p.objectId)
             : 0,
         }));
-
-        return {
-          content: [{ type: "text", text: JSON.stringify(variables, null, 2) }],
-        };
-      } catch (error) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Error getting local variables: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
+        return { content: json(variables) };
+      } catch (err) {
+        return errorResponse("getting local variables", err);
       }
     }
   );
@@ -838,7 +760,10 @@ Use the variablesReference value returned from get_scopes, get_local_variables, 
     "get_stack_trace",
     {
       title: "Get Stack Trace",
-      description: "Get the current call stack when execution is paused. Returns file, line, column, and function name for each frame.",
+      description:
+        "Get the current call stack when execution is paused. Each frame includes the function name, " +
+        "source file URL, 0-based line and column numbers. Frames are ordered from innermost (index 0) " +
+        "to outermost. Use maxFrames to limit results (default 50, max 100).",
       inputSchema: GetStackTraceSchema,
       annotations: {
         readOnlyHint: true,
@@ -850,36 +775,20 @@ Use the variablesReference value returned from get_scopes, get_local_variables, 
     async (params: GetStackTraceInput) => {
       try {
         const client = sessionManager.getClient(params.sessionId);
-        const frames = client.getCachedFrames();
-        const limited = frames.slice(0, params.maxFrames);
-
+        const frames = client.getCachedFrames().slice(0, params.maxFrames);
         return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify(
-                limited.map((f) => ({
-                  id: f.id,
-                  name: f.name,
-                  file: f.file,
-                  line: f.line,
-                  column: f.column,
-                })),
-                null,
-                2
-              ),
-            },
-          ],
+          content: json(
+            frames.map((f) => ({
+              id: f.id,
+              name: f.name,
+              file: f.file,
+              line: f.line,
+              column: f.column,
+            }))
+          ),
         };
-      } catch (error) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Error getting stack trace: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
+      } catch (err) {
+        return errorResponse("getting stack trace", err);
       }
     }
   );
@@ -889,9 +798,10 @@ Use the variablesReference value returned from get_scopes, get_local_variables, 
     "get_scopes",
     {
       title: "Get Scopes",
-      description: `Get the scope chain for the current stack frame when execution is paused.
-
-Returns scopes like 'local', 'closure', 'script', 'global', etc. Each scope has a variablesReference that can be used with get_variables to inspect its contents.`,
+      description:
+        "Get the scope chain for the current stack frame. Scopes are ordered from innermost (local) " +
+        "to outermost (global). Common scope types: 'local', 'closure', 'script', 'global', 'module'. " +
+        "Each scope includes a variablesReference — pass it to get_variables to inspect the scope's contents.",
       inputSchema: GetScopesSchema,
       annotations: {
         readOnlyHint: true,
@@ -906,33 +816,17 @@ Returns scopes like 'local', 'closure', 'script', 'global', etc. Each scope has 
         const frames = client.getCachedFrames();
         if (frames.length === 0) {
           return {
-            content: [
-              {
-                type: "text",
-                text: JSON.stringify({ error: "Not paused — no stack frames available" }),
-              },
-            ],
+            content: json({ error: "Not paused — no stack frames available" }),
           };
         }
-
         const scopes = frames[0].scopeChain.map((sc) => ({
           name: sc.name || sc.type,
           type: sc.type,
           variablesReference: assignScopeRef(params.sessionId, sc.objectId),
         }));
-
-        return {
-          content: [{ type: "text", text: JSON.stringify(scopes, null, 2) }],
-        };
-      } catch (error) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Error getting scopes: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
+        return { content: json(scopes) };
+      } catch (err) {
+        return errorResponse("getting scopes", err);
       }
     }
   );
@@ -942,9 +836,11 @@ Returns scopes like 'local', 'closure', 'script', 'global', etc. Each scope has 
     "evaluate_expression",
     {
       title: "Evaluate Expression",
-      description: `Evaluate a JavaScript expression in the context of the current paused stack frame.
-
-This allows inspecting variables, calling functions, or computing values using the current scope. For example: 'myVar', 'typeof x', 'JSON.stringify(obj)', 'arr.map(x => x * 2)'.`,
+      description:
+        "Evaluate a JavaScript expression in the context of the current paused stack frame. " +
+        "Use this to inspect variables, call functions, or compute values. " +
+        "Examples: 'myVar', 'typeof x', 'JSON.stringify(obj)', 'arr.filter(x => x > 0)'. " +
+        "The expression has access to all variables in the current scope.",
       inputSchema: EvaluateExpressionSchema,
       annotations: {
         readOnlyHint: true,
@@ -956,38 +852,20 @@ This allows inspecting variables, calling functions, or computing values using t
     async (params: EvaluateExpressionInput) => {
       try {
         const client = sessionManager.getClient(params.sessionId);
-        const frames = client.getCachedFrames();
-        const callFrameId = frames[0]?.callFrameId;
-
+        const callFrameId = client.getCachedFrames()[0]?.callFrameId;
         const result = await client.evaluate(params.expression, callFrameId);
         return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify(
-                {
-                  expression: params.expression,
-                  value: result.value,
-                  type: result.type,
-                  variablesReference: result.objectId
-                    ? assignScopeRef(params.sessionId, result.objectId)
-                    : 0,
-                },
-                null,
-                2
-              ),
-            },
-          ],
+          content: json({
+            expression: params.expression,
+            value: result.value,
+            type: result.type,
+            variablesReference: result.objectId
+              ? assignScopeRef(params.sessionId, result.objectId)
+              : 0,
+          }),
         };
-      } catch (error) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Error evaluating expression: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
+      } catch (err) {
+        return errorResponse("evaluating expression", err);
       }
     }
   );
@@ -997,7 +875,10 @@ This allows inspecting variables, calling functions, or computing values using t
     "get_source_context",
     {
       title: "Get Source Context",
-      description: "Get source code around a specific line for context during debugging.",
+      description:
+        "Get source code around a specific line for context during debugging. " +
+        "Returns the specified number of lines before and after the target line, " +
+        "marked with a 'current' flag on the target line. Lines are 0-based.",
       inputSchema: GetSourceContextSchema,
       annotations: {
         readOnlyHint: true,
@@ -1013,41 +894,15 @@ This allows inspecting variables, calling functions, or computing values using t
         const lines = source.split("\n");
         const start = Math.max(0, params.line - params.contextLines);
         const end = Math.min(lines.length, params.line + params.contextLines + 1);
-
         const contextLines = [];
         for (let i = start; i < end; i++) {
-          contextLines.push({
-            line: i,
-            content: lines[i],
-            current: i === params.line,
-          });
+          contextLines.push({ line: i, content: lines[i], current: i === params.line });
         }
-
         return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify(
-                {
-                  url: params.url,
-                  totalLines: lines.length,
-                  context: contextLines,
-                },
-                null,
-                2
-              ),
-            },
-          ],
+          content: json({ url: params.url, totalLines: lines.length, context: contextLines }),
         };
-      } catch (error) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Error getting source: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
+      } catch (err) {
+        return errorResponse("getting source", err);
       }
     }
   );
@@ -1057,7 +912,10 @@ This allows inspecting variables, calling functions, or computing values using t
     "close_debug_session",
     {
       title: "Close Debug Session",
-      description: "Close a debug session and terminate the associated process if running.",
+      description:
+        "Close a debug session and terminate the associated Node.js process. " +
+        "Sends SIGTERM first, then SIGKILL after 3s if the process hasn't exited. " +
+        "Cleans up all session resources including CDP connection, breakpoints, and scope references.",
       inputSchema: SessionIdSchema,
       annotations: {
         readOnlyHint: false,
@@ -1070,25 +928,10 @@ This allows inspecting variables, calling functions, or computing values using t
       try {
         await sessionManager.closeSession(params.sessionId);
         return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({
-                sessionId: params.sessionId,
-                closed: true,
-              }),
-            },
-          ],
+          content: json({ sessionId: params.sessionId, closed: true }),
         };
-      } catch (error) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Error closing session: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-        };
+      } catch (err) {
+        return errorResponse("closing session", err);
       }
     }
   );

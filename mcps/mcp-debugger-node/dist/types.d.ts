@@ -9,7 +9,7 @@ export declare enum SessionState {
 export declare const CreateDebugSessionSchema: z.ZodObject<{
     nodeVersion: z.ZodOptional<z.ZodString>;
     name: z.ZodOptional<z.ZodString>;
-}, "strip", z.ZodTypeAny, {
+}, "strict", z.ZodTypeAny, {
     nodeVersion?: string | undefined;
     name?: string | undefined;
 }, {
@@ -22,7 +22,7 @@ export declare const StartDebuggingSchema: z.ZodObject<{
     args: z.ZodDefault<z.ZodOptional<z.ZodArray<z.ZodString, "many">>>;
     stopOnEntry: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
     justMyCode: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
-}, "strip", z.ZodTypeAny, {
+}, "strict", z.ZodTypeAny, {
     sessionId: string;
     scriptPath: string;
     args: string[];
@@ -40,7 +40,7 @@ export declare const SetBreakpointSchema: z.ZodObject<{
     url: z.ZodString;
     line: z.ZodNumber;
     condition: z.ZodOptional<z.ZodString>;
-}, "strip", z.ZodTypeAny, {
+}, "strict", z.ZodTypeAny, {
     sessionId: string;
     url: string;
     line: number;
@@ -53,7 +53,7 @@ export declare const SetBreakpointSchema: z.ZodObject<{
 }>;
 export declare const SessionIdSchema: z.ZodObject<{
     sessionId: z.ZodString;
-}, "strip", z.ZodTypeAny, {
+}, "strict", z.ZodTypeAny, {
     sessionId: string;
 }, {
     sessionId: string;
@@ -61,24 +61,17 @@ export declare const SessionIdSchema: z.ZodObject<{
 export declare const AttachToProcessSchema: z.ZodObject<{
     sessionId: z.ZodString;
     port: z.ZodNumber;
-}, "strip", z.ZodTypeAny, {
+}, "strict", z.ZodTypeAny, {
     sessionId: string;
     port: number;
 }, {
     sessionId: string;
     port: number;
-}>;
-export declare const DetachFromProcessSchema: z.ZodObject<{
-    sessionId: z.ZodString;
-}, "strip", z.ZodTypeAny, {
-    sessionId: string;
-}, {
-    sessionId: string;
 }>;
 export declare const GetVariablesSchema: z.ZodObject<{
     sessionId: z.ZodString;
     variablesReference: z.ZodNumber;
-}, "strip", z.ZodTypeAny, {
+}, "strict", z.ZodTypeAny, {
     sessionId: string;
     variablesReference: number;
 }, {
@@ -87,7 +80,7 @@ export declare const GetVariablesSchema: z.ZodObject<{
 }>;
 export declare const GetLocalVariablesSchema: z.ZodObject<{
     sessionId: z.ZodString;
-}, "strip", z.ZodTypeAny, {
+}, "strict", z.ZodTypeAny, {
     sessionId: string;
 }, {
     sessionId: string;
@@ -95,7 +88,7 @@ export declare const GetLocalVariablesSchema: z.ZodObject<{
 export declare const GetStackTraceSchema: z.ZodObject<{
     sessionId: z.ZodString;
     maxFrames: z.ZodDefault<z.ZodOptional<z.ZodNumber>>;
-}, "strip", z.ZodTypeAny, {
+}, "strict", z.ZodTypeAny, {
     sessionId: string;
     maxFrames: number;
 }, {
@@ -104,7 +97,7 @@ export declare const GetStackTraceSchema: z.ZodObject<{
 }>;
 export declare const GetScopesSchema: z.ZodObject<{
     sessionId: z.ZodString;
-}, "strip", z.ZodTypeAny, {
+}, "strict", z.ZodTypeAny, {
     sessionId: string;
 }, {
     sessionId: string;
@@ -112,7 +105,7 @@ export declare const GetScopesSchema: z.ZodObject<{
 export declare const EvaluateExpressionSchema: z.ZodObject<{
     sessionId: z.ZodString;
     expression: z.ZodString;
-}, "strip", z.ZodTypeAny, {
+}, "strict", z.ZodTypeAny, {
     sessionId: string;
     expression: string;
 }, {
@@ -124,7 +117,7 @@ export declare const GetSourceContextSchema: z.ZodObject<{
     url: z.ZodString;
     line: z.ZodNumber;
     contextLines: z.ZodDefault<z.ZodOptional<z.ZodNumber>>;
-}, "strip", z.ZodTypeAny, {
+}, "strict", z.ZodTypeAny, {
     sessionId: string;
     url: string;
     line: number;
@@ -137,7 +130,7 @@ export declare const GetSourceContextSchema: z.ZodObject<{
 }>;
 export declare const PauseExecutionSchema: z.ZodObject<{
     sessionId: z.ZodString;
-}, "strip", z.ZodTypeAny, {
+}, "strict", z.ZodTypeAny, {
     sessionId: string;
 }, {
     sessionId: string;
@@ -146,7 +139,6 @@ export type CreateDebugSessionInput = z.infer<typeof CreateDebugSessionSchema>;
 export type StartDebuggingInput = z.infer<typeof StartDebuggingSchema>;
 export type SetBreakpointInput = z.infer<typeof SetBreakpointSchema>;
 export type AttachToProcessInput = z.infer<typeof AttachToProcessSchema>;
-export type DetachFromProcessInput = z.infer<typeof DetachFromProcessSchema>;
 export type GetVariablesInput = z.infer<typeof GetVariablesSchema>;
 export type GetLocalVariablesInput = z.infer<typeof GetLocalVariablesSchema>;
 export type GetStackTraceInput = z.infer<typeof GetStackTraceSchema>;
