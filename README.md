@@ -21,3 +21,4 @@ Skills sourced from:
 - [anthropics/skills](https://github.com/anthropics/skills) — claude-api, frontend-design, mcp-builder, pdf, skill-creator
 - [trailofbits/skills](https://github.com/trailofbits/skills) — ask-questions-if-underspecified, audit-context-building, c-review, differential-review, gh-cli, modern-python, property-based-testing, semgrep-rule-creator, semgrep-rule-variant-creator, sharp-edges, skill-improver, trailmark
 - [pytorch/pytorch](https://github.com/pytorch/pytorch) — skill-writer
+- [debugmcp/mcp-debugger](https://github.com/debugmcp/mcp-debugger) — mcp-debugger-node (adapted for nvm multi-version Node.js debugging via V8 inspector protocol)
