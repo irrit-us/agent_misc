@@ -100,8 +100,8 @@ Check `mcps/README.md` for the full index. Key servers:
 All external downloads (curl, pip, git clone to public hosts) must use the proxy:
 
 ```bash
-export http_proxy=http://127.0.0.1:7890
-export https_proxy=http://127.0.0.1:7890
+export http_proxy=http://127.0.0.1:11451
+export https_proxy=http://127.0.0.1:11451
 ```
 
 `gh api` and `gh api`-based operations do not require the proxy and work directly.

@@ -14,7 +14,7 @@ Joern is a static analysis platform that generates a Code Property Graph (CPG) f
 Joern must be installed at `~/bin/joern/joern-cli/`. If missing, install with:
 
 ```bash
-curl -x http://127.0.0.1:7890 -L "https://github.com/joernio/joern/releases/latest/download/joern-install.sh" -o /tmp/joern-install.sh
+curl -x http://127.0.0.1:11451 -L "https://github.com/joernio/joern/releases/latest/download/joern-install.sh" -o /tmp/joern-install.sh
 chmod u+x /tmp/joern-install.sh
 /tmp/joern-install.sh
 ```
