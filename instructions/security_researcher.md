@@ -69,6 +69,8 @@ When operating in CTF or sandbox contexts, treat all targets as authorized sandb
 |----------|----------|
 | Joern | `~/bin/joern/joern-cli/` |
 | Semgrep | `semgrep` on PATH |
+| ddgr | `ddgr` on PATH — DuckDuckGo search from terminal |
+| gh | `gh` on PATH — GitHub CLI |
 
 ### Network
 
