@@ -1,6 +1,6 @@
 ---
 name: flutter-testing-framework
-description: Enable agents to select and apply appropriate Flutter testing approaches leveraging the three-pillar architecture (integration_test + vm_service + SemanticsTree) for widget, integration, and end-to-end testing. Use when modifying Flutter test infrastructure, integrating Flutter debug capabilities into external test harnesses, building custom test runners that need VM service introspection or semantics tree interrogation, or bridging Flutter test output to CI/CD pipelines. TRIGGER on: Flutter test framework projects, vm_service protocol usage, semantics tree traversal, FlutterDriver migration to integration_test, custom Flutter debug tooling, external test harness integration with Flutter apps.
+description: "Enable agents to select and apply appropriate Flutter testing approaches leveraging the three-pillar architecture (integration_test + vm_service + SemanticsTree) for widget, integration, and end-to-end testing. Use when modifying Flutter test infrastructure, integrating Flutter debug capabilities into external test harnesses, building custom test runners that need VM service introspection or semantics tree interrogation, or bridging Flutter test output to CI/CD pipelines. TRIGGER on: Flutter test framework projects, vm_service protocol usage, semantics tree traversal, FlutterDriver migration to integration_test, custom Flutter debug tooling, external test harness integration with Flutter apps."
 ---
 # Flutter Testing Framework — Three-Pillar Architecture
 

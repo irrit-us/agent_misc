@@ -21,11 +21,20 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-try:
-    import websockets
-except ImportError:
-    print("Error: 'websockets' package required. Install with: pip install websockets", file=sys.stderr)
-    sys.exit(1)
+# Deferred import — checked only when bridge operations are used (not for --help)
+websockets = None
+
+
+def _ensure_websockets():
+    global websockets
+    if websockets is None:
+        try:
+            import websockets as _ws
+            websockets = _ws
+        except ImportError:
+            print("Error: 'websockets' package required. Install with: pip install websockets", file=sys.stderr)
+            sys.exit(1)
+    return websockets
 
 
 class FlutterDebugBridge:
@@ -43,6 +52,7 @@ class FlutterDebugBridge:
     async def connect(self) -> bool:
         """Establish WebSocket connection to the Dart VM service."""
         try:
+            _ensure_websockets()
             self.ws = await asyncio.wait_for(
                 websockets.connect(self.ws_uri, ping_interval=10),
                 timeout=self.timeout,
@@ -70,8 +80,8 @@ class FlutterDebugBridge:
                     future = self._pending.pop(rid)
                     if not future.done():
                         future.set_result(response)
-        except websockets.ConnectionClosed:
-            # Cancel all pending futures
+        except Exception:
+            # WebSocket closed — cancel all pending futures
             for future in self._pending.values():
                 if not future.done():
                     future.set_exception(ConnectionError("WebSocket closed"))
