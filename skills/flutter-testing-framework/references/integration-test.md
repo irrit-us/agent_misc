@@ -171,6 +171,57 @@ testWidgets('scrolling is smooth', (WidgetTester tester) async {
 | `driver.waitFor(find.byType('Foo'))` | `expect(find.byType(Foo), findsOneWidget)` |
 | `driver.screenshot()` | `await tester.binding.takeScreenshot('name')` |
 
+## Performance Tracing with traceAction
+
+Source: `IntegrationTestWidgetsFlutterBinding` API
+
+```dart
+testWidgets('operation meets frame budget', (tester) async {
+  final timeline = await tester.binding.traceAction(() async {
+    await tester.tap(find.byKey(const ValueKey('heavy_button')));
+    await tester.pumpAndSettle();
+  });
+
+  // timeline contains FrameTiming summaries
+  final summary = timeline.summary;
+  expect(summary.averageFrameBuildTimeMs, lessThan(8));
+  expect(summary.averageFrameRasterizerTimeMs, lessThan(8));
+  expect(summary.missedFrameBuildBudgetCount, equals(0));
+  expect(summary.missedFrameRasterizerBudgetCount, equals(0));
+});
+```
+
+## Multi-Device Testing (Orchestrated)
+
+Source: [Encointer production pattern](https://github.com/encointer/encointer-wallet-flutter/issues/1946)
+
+When two devices must interact (e.g., QR payment, NFC, BLE):
+
+1. **Device A** writes shared state via `binding.reportData`:
+   ```dart
+   binding.reportData = {'qrPayload': base64Encode(qrImageBytes)};
+   ```
+
+2. **Custom driver** reads `reportData` and persists to disk:
+   ```dart
+   // In test_driver/multi_device_driver.dart
+   Future<void> main() async {
+     final response = await integrationDriver(
+       onScreenshot: (name, bytes) async {
+         // Write received payload to shared file
+         return true;
+       },
+     );
+   }
+   ```
+
+3. **Orchestrator** feeds data to Device B:
+   ```bash
+   PAYLOAD=$(cat build/payload.b64) flutter drive \
+     --target=integration_test/stories/device_b_test.dart \
+     --dart-define=PAYLOAD=$PAYLOAD
+   ```
+
 ## Common Pitfalls
 
 - **`pumpAndSettle` timeouts**: Use specific `pump()` with duration or wrap in timeouts for animations
@@ -178,3 +229,5 @@ testWidgets('scrolling is smooth', (WidgetTester tester) async {
 - **Platform channel stubs**: On-device tests use real platform channels; mock them with `TestDefaultBinaryMessengerBinding` if needed
 - **Font/asset loading**: On-device integration tests load real assets; ensure they're declared in pubspec.yaml
 - **Multiple test files**: Each integration test file is a separate app launch; group related tests
+- **`reportData` race**: On Android, call `convertFlutterSurfaceToImage()` before `takeScreenshot`
+- **`traceAction` requires on-device**: Performance tracing only works on physical devices/emulators, not headless

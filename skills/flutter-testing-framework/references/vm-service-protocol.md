@@ -1,10 +1,14 @@
 # VM Service Protocol Reference
 
+Source: [Dart VM Service Protocol spec v4.16](https://github.com/dart-lang/sdk/blob/main/runtime/vm/service/service.md)
+
 ## Overview
 
-The Dart VM Service Protocol is the backbone of Flutter debugging and testing. It runs as a WebSocket server embedded in the Dart VM, exposing JSON-RPC 2.0 endpoints for isolate control, object inspection, memory profiling, and timeline collection.
+The Dart VM Service Protocol is the backbone of Flutter debugging and testing. It runs as a WebSocket server embedded in the Dart VM, exposing JSON-RPC 2.0 endpoints for isolate control, object inspection, memory profiling, and timeline collection. The official specification is maintained at `dart-lang/sdk/runtime/vm/service/service.md`.
 
-**Package**: `package:vm_service` (Dart) — the canonical client library for programmatic VM service interaction.
+**Protocol version**: 4.16 (current)
+**Transport**: WebSocket (primary), HTTP (limited, no events)
+**Package**: `package:vm_service` (Dart client) — [pub.dev/packages/vm_service](https://pub.dev/packages/vm_service)
 
 ## Connection
 
