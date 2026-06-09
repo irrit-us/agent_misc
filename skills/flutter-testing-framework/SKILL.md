@@ -1,44 +1,46 @@
 ---
 name: flutter-testing-framework
-description: "Enable agents to select and apply appropriate Flutter testing approaches leveraging the four-layer architecture (flutter_test + integration_test + vm_service + SemanticsTree) covering golden files, accessibility compliance (WCAG 2.2), performance tracing, and multi-device orchestration. Use when modifying Flutter test infrastructure, migrating from FlutterDriver to integration_test, integrating Flutter debug capabilities into external test harnesses, building custom test runners, setting up CI/CD test pipelines with golden file baselines, auditing accessibility with meetsGuideline checks, or bridging Flutter test output to external monitoring systems. TRIGGER on: Flutter test framework projects, vm_service protocol usage, semantics tree traversal, FlutterDriver migration, integration_test setup, golden file testing, accessibility testing, meetsGuideline, WCAG, custom Flutter debug tooling, external test harness integration, multi-device Flutter testing."
+description: "Select and apply Flutter testing approaches across a four-layer architecture: flutter_test (headless widgets), integration_test (on-device), vm_service (Dart VM debug introspection), and SemanticsTree (accessibility widget location) — plus golden file visual regression (matchesGoldenFile) and WCAG 2.2 accessibility compliance (meetsGuideline). Use this skill when you need to: add or refactor Flutter test infrastructure, migrate from FlutterDriver, integrate Flutter test/debug output into external test harnesses (Python, JS, CI), set up golden file baselines, audit accessibility, build custom test runners, or orchestrate multi-device Flutter test scenarios. TRIGGER on any Flutter testing task beyond a trivial single-file widget test."
 ---
 # Flutter Testing Framework — Four-Layer Architecture
 
-This skill equips agents to design, modify, and integrate Flutter testing solutions using four foundational layers informed by **Flutter's own testing conventions**, the **Dart VM Service Protocol specification (v4.16)**, **WCAG 2.2 accessibility standards**, and **production patterns from large-scale Flutter apps** (Encointer, Flutter SDK itself, Zeta Design System).
+Use four test layers — from headless widget tests to visual regression to VM-level introspection — grounded in Flutter's own conventions, the Dart VM Service Protocol (v4.16), WCAG 2.2, and production patterns from Encointer and the Flutter SDK.
 
-## Sources of Truth
+## Quick Start
 
-The patterns in this skill are derived from:
+**Most common path**: Setting up or modifying tests for a real Flutter project.
 
-| Source | What It Provides |
-|--------|-----------------|
-| [Flutter's own testing docs](https://github.com/flutter/flutter/blob/master/docs/contributing/testing/Running-and-writing-tests.md) | Test file conventions, golden file standards, test grouping |
-| [Dart VM Service Protocol spec](https://github.com/dart-lang/sdk/blob/main/runtime/vm/service/service.md) | Authoritative RPC methods, stream IDs, error codes |
-| [Encointer wallet](https://github.com/encointer/encointer-wallet-flutter/issues/1946) | Production migration path, helpers, multi-device orchestration |
-| [Flutter accessibility testing](https://docs.flutter.dev/ui/accessibility/accessibility-testing) | `meetsGuideline` API, WCAG 2.2 mapping |
-| [Zeta Design System](https://design.zebra.com/docs/Development/Guides/writing-tests/) | Standard test group taxonomy |
+1. Identify the layer from the decision tree below
+2. Read the referenced file for detailed patterns, APIs, and pitfalls
+3. Use the templates in `assets/test_templates/` as starting points
+4. Wire into CI with `scripts/test_runner.sh` or `scripts/convert_to_junit.py`
 
-## Four-Layer Architecture
+For a **new project with standard test coverage**:
 
+```bash
+# 1. Create test directory structure (see Standard Project Structure below)
+# 2. Copy flutter_test_config.dart from assets/test_templates/ into test/
+# 3. Write widget tests (L0) → copy widget_unit_test_template from references/
+# 4. Add integration tests (L1) if you need on-device execution
+# 5. Add golden tests (L4) if you need visual regression
+# 6. Add accessibility tests (L4) if WCAG 2.2 compliance matters
+# 7. Wire into CI: ./scripts/test_runner.sh --all
 ```
-Layer 4: Golden & Accessibility  ←  visual regression + WCAG 2.2 compliance
-Layer 3: SemanticsTree           ←  accessibility-backed widget location
-Layer 2: vm_service               ←  Dart VM introspection, Timeline, isolate control
-Layer 1: integration_test         ←  on-device lifecycle, native gestures, channels
-Layer 0: flutter_test             ←  headless widget + unit testing (foundation)
-```
 
-| Layer | Package | Key API |
-|-------|---------|---------|
-| **L0 — flutter_test** | `package:flutter_test` | `WidgetTester`, `Finder`, `matchesGoldenFile`, `meetsGuideline` |
-| **L1 — integration_test** | `package:integration_test` | `IntegrationTestWidgetsFlutterBinding`, `traceAction`, `reportData` |
-| **L2 — vm_service** | `package:vm_service` | `VmService`, `callServiceExtension`, `evaluate`, `getVMTimeline` |
-| **L3 — SemanticsTree** | `package:flutter/semantics.dart` | `SemanticsNode`, `SemanticsOwner`, `tester.getSemantics()` |
-| **L4 — Golden & A11y** | `matchesGoldenFile`, `meetsGuideline` | Visual baselines, contrast ratios, tap-target minimums |
+## Requirements
+
+| Dependency | Version | Purpose |
+|-----------|---------|---------|
+| Flutter SDK | ≥3.x (stable) | `flutter_test`, `integration_test`, goldens, accessibility |
+| Dart SDK | ≥3.x | `package:vm_service`, semantic tree, debugging |
+| `websockets` (Python) | ≥10.0 | `flutter_debug_bridge.py` — VM service WebSocket connection |
+| `package:vm_service` | latest | Dart-side VM service client |
+| `package:integration_test` | SDK | On-device integration testing |
+| Device/emulator | — | Required for L1 integration tests and L4 accessibility audits |
 
 ## Decision Tree
 
-When encountering a Flutter testing task, follow this tree. Read the referenced file for detailed guidance.
+When you encounter a Flutter testing task, use this tree. **For simple tasks** (e.g., "what's the golden file naming convention?"), the line item below IS the answer — don't read the full reference. **Read the full reference file only when you need APIs, complete patterns, or troubleshooting.**
 
 ```
 TASK: Adding or modifying Flutter tests
@@ -58,7 +60,7 @@ TASK: Integrating Flutter test output into an external (non-Dart) test harness
 TASK: Profiling / performance regression testing
   → Read references/vm-service-protocol.md (Timeline API + traceAction sections)
 
-TASK: Choosing between integration_test and a custom vm_service-based approach
+TASK: Choosing between integration_test and a custom vm_service approach
   → Read references/flutter-testing-architecture.md (comparison matrix)
 
 TASK: Debugging a Flutter test that hangs or times out
@@ -82,49 +84,38 @@ TASK: Writing reusable test helpers for a Flutter project
   → Read references/test-helpers.md
 ```
 
-## Quick Reference: Approach Selection
-
-| Scenario | Recommended Approach | Key Package(s) | Ref |
-|----------|---------------------|----------------|-----|
-| Standard widget tests | `flutter_test` with `WidgetTester` | `package:flutter_test` | widget-unit-testing.md |
-| On-device integration tests | `integration_test` with `IntegrationTestWidgetsFlutterBinding` | `package:integration_test` | integration-test.md |
-| Golden file (visual regression) | `matchesGoldenFile` + `RepaintBoundary` | `package:flutter_test` | golden-testing.md |
-| Accessibility audit (WCAG 2.2) | `meetsGuideline` + `tester.getSemantics` | `package:flutter_test` | accessibility-testing.md |
-| Custom test runner with VM introspection | Direct `vm_service` WebSocket connection | `package:vm_service`, `dart:developer` | vm-service-protocol.md |
-| Widget location without semantic labels | Semantics tree traversal + `find.byElement` | `package:flutter/semantics.dart` | semantics-tree.md |
-| External (Python/JS) test harness | VM service bridge + JSON-RPC relay | `package:vm_service`, custom bridge | external-integration.md |
-| CI/CD with Flutter test result aggregation | `flutter test --machine` + post-processor | `package:flutter_test` (JSON output) | external-integration.md |
-| FlutterDriver → integration_test migration | `IntegrationTestWidgetsFlutterBinding` + helpers | `package:integration_test` | flutter-driver-migration.md |
-| Multi-device orchestrated testing | `binding.reportData` + `--dart-define` + shell script | `package:integration_test` | integration-test.md |
-
-## Standard Test File Organization (Flutter SDK Convention)
-
-Split tests by concern — the Flutter repo's own standard:
+## Four-Layer Architecture
 
 ```
-test/
-├── my_widget_test.dart              # Monolithic (legacy — avoid for new code)
-│
-│   # Preferred: split by concern
-├── my_widget_layout_test.dart       # Size, constraints, positioning
-├── my_widget_semantics_test.dart    # Accessibility labels, roles, states
-├── my_widget_interaction_test.dart  # Tap, scroll, drag behavior
-├── my_widget_golden_test.dart       # Visual regression baselines
-├── my_widget_performance_test.dart  # Frame timing, animation smoothness
-└── flutter_test_config.dart         # Global setup (fonts, comparators)
+Layer 4: Golden & Accessibility  ←  visual regression + WCAG 2.2 compliance
+Layer 3: SemanticsTree           ←  accessibility-backed widget location
+Layer 2: vm_service               ←  Dart VM introspection, Timeline, isolate control
+Layer 1: integration_test         ←  on-device lifecycle, native gestures, channels
+Layer 0: flutter_test             ←  headless widget + unit testing (foundation)
 ```
 
-Within each file, use these standard group names:
+| Layer | Package | Key API |
+|-------|---------|---------|
+| **L0 — flutter_test** | `package:flutter_test` | `WidgetTester`, `Finder`, `matchesGoldenFile`, `meetsGuideline` |
+| **L1 — integration_test** | `package:integration_test` | `IntegrationTestWidgetsFlutterBinding`, `traceAction`, `reportData` |
+| **L2 — vm_service** | `package:vm_service` | `VmService`, `callServiceExtension`, `evaluate`, `getVMTimeline` |
+| **L3 — SemanticsTree** | `package:flutter/semantics.dart` | `SemanticsNode`, `SemanticsOwner`, `tester.getSemantics()` |
+| **L4 — Golden & A11y** | `matchesGoldenFile`, `meetsGuideline` | Visual baselines, contrast ratios, tap-target minimums |
 
-```dart
-group('Accessibility Tests', () { ... });
-group('Content Tests', () { ... });
-group('Dimensions Tests', () { ... });
-group('Styling Tests', () { ... });
-group('Interaction Tests', () { ... });
-group('Golden Tests', () { ... });
-group('Performance Tests', () { ... });
-```
+## Approach Selection Quick Reference
+
+| Scenario | Recommended Approach | Ref |
+|----------|---------------------|-----|
+| Standard widget tests | `flutter_test` with `WidgetTester` | widget-unit-testing.md |
+| On-device integration tests | `integration_test` with `IntegrationTestWidgetsFlutterBinding` | integration-test.md |
+| Golden file (visual regression) | `matchesGoldenFile` + `RepaintBoundary` | golden-testing.md |
+| Accessibility audit (WCAG 2.2) | `meetsGuideline` + `tester.getSemantics` | accessibility-testing.md |
+| Custom test runner with VM introspection | Direct `vm_service` WebSocket connection | vm-service-protocol.md |
+| Widget location without semantic labels | Semantics tree traversal + `find.byElement` | semantics-tree.md |
+| External (Python/JS) test harness | VM service bridge + JSON-RPC relay | external-integration.md |
+| CI/CD with Flutter test result aggregation | `flutter test --machine` + post-processor | external-integration.md |
+| FlutterDriver → integration_test migration | `IntegrationTestWidgetsFlutterBinding` + helpers | flutter-driver-migration.md |
+| Multi-device orchestrated testing | `binding.reportData` + `--dart-define` + shell script | integration-test.md |
 
 ## Standard Project Structure
 
@@ -132,7 +123,7 @@ group('Performance Tests', () { ... });
 project/
 ├── test/                            # L0 — Unit + widget tests
 │   ├── flutter_test_config.dart     # Global setup (fonts, comparators)
-│   └── **/*_test.dart               # Split by concern (see above)
+│   └── **/*_test.dart               # Split by concern (see below)
 ├── goldens/                         # Golden file baseline images
 │   └── *.png
 ├── integration_test/                # L1 — On-device integration tests
@@ -153,97 +144,54 @@ project/
         └── run_multi_device_story.sh
 ```
 
-## Standard Golden File Conventions
+## Test File Organization
 
-Source: [Flutter golden file wiki](https://github.com/flutter/flutter/wiki/Writing-a-golden-file-test-for-package:flutter)
-
-- **Naming**: `testName.subtestName.variant.png`
-- **Isolation**: Wrap widget in `RepaintBoundary` to control image dimensions
-- **Fonts**: Load in `flutter_test_config.dart` to prevent cross-platform drift
-- **Tolerance**: Use `TolerantComparator` for cross-platform rendering variance
-- **CI update**: Auto-update on main with `flutter test --update-goldens` + `git-auto-commit-action`
-- **Full ref**: Read `references/golden-testing.md`
-
-## Accessibility Compliance Quick Reference
-
-Source: [Flutter accessibility testing docs](https://docs.flutter.dev/ui/accessibility/accessibility-testing) + WCAG 2.2
-
-| Guideline | API | WCAG Criterion |
-|-----------|-----|----------------|
-| Android tap target ≥48×48dp | `androidTapTargetGuideline` | 2.5.5 Target Size |
-| iOS tap target ≥44×44pt | `iOSTapTargetGuideline` | 2.5.5 Target Size |
-| All tappable widgets labeled | `labeledTapTargetGuideline` | 1.1.1 Non-text Content |
-| Text contrast ≥4.5:1 (normal) | `textContrastGuideline` | 1.4.3 Contrast |
-| Text contrast ≥3:1 (large) | `textContrastGuideline` | 1.4.3 Contrast |
+Split tests by concern — the Flutter repo's own standard. Within each file, use the standard group names:
 
 ```dart
-final handle = tester.ensureSemantics();
-await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
-await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
-await expectLater(tester, meetsGuideline(textContrastGuideline));
-handle.dispose();
+group('Accessibility Tests', () { ... });
+group('Content Tests', () { ... });
+group('Dimensions Tests', () { ... });
+group('Styling Tests', () { ... });
+group('Interaction Tests', () { ... });
+group('Golden Tests', () { ... });
+group('Performance Tests', () { ... });
 ```
 
-Full ref: Read `references/accessibility-testing.md`
-
-## VM Service Protocol — Authoritative Methods
-
-Source: [Dart VM Service Protocol spec v4.16](https://github.com/dart-lang/sdk/blob/main/runtime/vm/service/service.md)
-
-Key RPC methods organized by category:
-
-| Category | Methods |
-|----------|---------|
-| **Execution** | `pause`, `resume`, `kill`, `pauseOnExit` |
-| **Breakpoints** | `addBreakpoint`, `addBreakpointWithScriptUri`, `addBreakpointAtEntry`, `removeBreakpoint` |
-| **Evaluation** | `evaluate`, `evaluateInFrame`, `invoke` |
-| **Inspection** | `getVM`, `getIsolate`, `getObject`, `getStack`, `getScripts`, `getClassList` |
-| **Memory** | `getMemoryUsage`, `getAllocationProfile`, `getHeapMap`, `getInstances` |
-| **Timeline** | `getVMTimeline`, `setVMTimelineFlags`, `clearVMTimeline`, `getCpuSamples` |
-| **Streams** | `streamListen`, `streamCancel` (stream IDs: `Isolate`, `Debug`, `GC`, `Timeline`, `Extension`, `Logging`, `Stdout`, `Stderr`, `HeapSnapshot`, `CpuSamples`) |
-| **Extensions** | `callServiceExtension`, `registerService` |
-| **Reload** | `reloadSources` |
-| **Version** | `getVersion` |
-
-Full ref: Read `references/vm-service-protocol.md`
-
-## FlutterDriver → integration_test Migration
-
-Source: [Encointer migration blueprint](https://github.com/encointer/encointer-wallet-flutter/issues/1946)
-
-| FlutterDriver | integration_test |
-|---------------|-----------------|
-| `driver.tap(find.byValueKey('x'))` | `tester.tap(find.byKey(Key('x')))` + `pumpAndSettle()` |
-| `driver.waitFor(find.byValueKey('x'))` | `waitForWidget(tester, find.byKey(Key('x')))` (custom helper) |
-| `driver.enterText('x')` | `tester.enterText(finder, 'x')` |
-| `driver.scrollUntilVisible(...)` | `scrollUntilVisible(tester, list, item, dy)` (custom helper) |
-| `driver.requestData(cmd)` | Direct call on `AppSettings`/service — same isolate |
-| `driver.screenshot()` | `tester.binding.takeScreenshot('name')` |
-
-Critical helpers (include in `integration_test/helpers/`):
-- `waitForWidget(tester, finder, {timeout})` — polling fallback when `pumpAndSettle` won't settle
-- `scrollUntilVisible(tester, scrollable, item, {dy, timeout})` — scroll-to-find pattern
-
-Full ref: Read `references/flutter-driver-migration.md`
-
-## Multi-Device Orchestration Pattern
-
-Source: [Encointer QR payment story](https://github.com/encointer/encointer-wallet-flutter/issues/1946)
-
-```bash
-# Device A runs first, exports payload
-flutter drive --driver=test_driver/integration_test.dart \
-  --target=integration_test/stories/alice_test.dart
-# Alice's custom driver reads binding.reportData, writes to build/payload.b64
-
-# Device B receives payload via --dart-define
-QR_PAYLOAD=$(cat build/payload.b64) flutter drive \
-  --driver=test_driver/integration_test.dart \
-  --target=integration_test/stories/bob_test.dart \
-  --dart-define=QR_PAYLOAD=$QR_PAYLOAD
+```
+test/
+├── my_widget_test.dart              # Monolithic (legacy — avoid)
+├── my_widget_layout_test.dart       # Size, constraints, positioning
+├── my_widget_semantics_test.dart    # Accessibility labels, roles, states
+├── my_widget_interaction_test.dart  # Tap, scroll, drag behavior
+├── my_widget_golden_test.dart       # Visual regression baselines
+├── my_widget_performance_test.dart  # Frame timing, animation smoothness
+└── flutter_test_config.dart         # Global setup (fonts, comparators)
 ```
 
-The key API is `binding.reportData` — write data from the first test run that the second consumes.
+## Domain Quick References
+
+These brief summaries cover common lookups. For full API details, patterns, and pitfalls, read the referenced file.
+
+### VM Service Protocol
+
+Authoritative spec: [Dart VM Service Protocol v4.16](https://github.com/dart-lang/sdk/blob/main/runtime/vm/service/service.md). Categories: Execution (`pause`, `resume`, `kill`), Breakpoints (`addBreakpoint*`, `removeBreakpoint`), Evaluation (`evaluate`, `evaluateInFrame`), Inspection (`getVM`, `getIsolate`, `getObject`, `getStack`), Memory (`getMemoryUsage`, `getAllocationProfile`), Timeline (`getVMTimeline`, `setVMTimelineFlags`), Streams (10 stream IDs including `Isolate`, `Debug`, `Timeline`), Extensions (`callServiceExtension` — used for Flutter's `ext.flutter.*` methods). **Full reference**: `references/vm-service-protocol.md`
+
+### Golden File Testing
+
+Conventions from [Flutter golden file wiki](https://github.com/flutter/flutter/wiki/Writing-a-golden-file-test-for-package:flutter): Name files `testName.subtestName.variant.png`. Wrap widgets in `RepaintBoundary` — golden images capture the render tree from the first `RepaintBoundary` upward, so without it a golden test captures the entire app shell, making it fragile to unrelated UI changes. Load fonts in `flutter_test_config.dart` to prevent cross-platform drift. Use `TolerantComparator` for rendering variance. Auto-update on main with `flutter test --update-goldens`. **Full reference**: `references/golden-testing.md`
+
+### Accessibility (WCAG 2.2)
+
+Use `tester.ensureSemantics()` before every accessibility check — Flutter disables the semantics tree by default because building it has a non-trivial cost. The four `meetsGuideline` matchers cover tap-target minimums (Android ≥48×48dp, iOS ≥44×44pt per WCAG 2.5.5), label requirements (WCAG 1.1.1), and contrast ratios (≥4.5:1 normal, ≥3:1 large per WCAG 1.4.3). **Full reference**: `references/accessibility-testing.md`
+
+### FlutterDriver → integration_test Migration
+
+FlutterDriver is deprecated. The fundamental difference: integration_test runs inside the app isolate (direct widget access, no WebSocket), while FlutterDriver ran over a remote connection. Key translations: `driver.tap(...)` → `tester.tap(...)` + `pumpAndSettle()`, `driver.waitFor(...)` → custom `waitForWidget(...)` helper (because `pumpAndSettle` does not replace FlutterDriver's explicit wait), `driver.screenshot()` → `tester.binding.takeScreenshot(...)`. **Full reference**: `references/flutter-driver-migration.md`
+
+### Multi-Device Orchestration
+
+The pattern: Device A writes shared state via `binding.reportData`, a custom driver persists it to disk, the orchestrator feeds it to Device B via `--dart-define`. See the shell example in `references/integration-test.md` (multi-device section).
 
 ## Scripts
 
@@ -252,6 +200,16 @@ The key API is `binding.reportData` — write data from the first test run that 
 - **`test_runner.sh`** — Shell entry for CI/local/bridge modes
 - **`convert_to_junit.py`** — Transform `flutter test --machine` JSON-Lines output to JUnit XML
 
+## Sources of Truth
+
+| Source | What It Provides |
+|--------|-----------------|
+| [Flutter testing docs](https://github.com/flutter/flutter/blob/master/docs/contributing/testing/Running-and-writing-tests.md) | Test file conventions, golden file standards, test grouping |
+| [Dart VM Service Protocol spec](https://github.com/dart-lang/sdk/blob/main/runtime/vm/service/service.md) | Authoritative RPC methods, stream IDs, error codes |
+| [Encointer wallet](https://github.com/encointer/encointer-wallet-flutter/issues/1946) | Production migration path, helpers, multi-device orchestration |
+| [Flutter accessibility testing](https://docs.flutter.dev/ui/accessibility/accessibility-testing) | `meetsGuideline` API, WCAG 2.2 mapping |
+| [Zeta Design System](https://design.zebra.com/docs/Development/Guides/writing-tests/) | Standard test group taxonomy |
+
 ## When NOT to Use This Skill
 
 - Pure Dart/Flutter library development without testing (use standard `flutter test`)
@@ -259,13 +217,15 @@ The key API is `binding.reportData` — write data from the first test run that 
 - Simple widget tests that don't require VM introspection, golden files, or accessibility auditing
 - Projects that haven't adopted Flutter at all
 
-## Red Flags
+## Common Failure Patterns
 
-- Recommending FlutterDriver for new projects — it is **deprecated**; always use `integration_test`
-- Using vm_service without proper error handling — WebSocket connections are fragile
-- Traversing the entire semantics tree without filtering — O(n) on large trees
-- Hardcoding VM service ports — use discovery or `--host-vmservice-port`
-- Ignoring platform channel test doubles — use `TestDefaultBinaryMessengerBinding`
-- Committing stale golden files — set up CI auto-update on main branch merge
-- Testing accessibility without `ensureSemantics()` — semantics must be explicitly enabled
-- Using monolithic test files — split by concern per Flutter SDK conventions
+Each of these patterns causes hard-to-diagnose failures. The fix is understanding **why** they happen.
+
+- **Recommending FlutterDriver for new projects** — FlutterDriver runs tests over a WebSocket connection external to the app isolate, which means it cannot access widget state directly and has been officially deprecated in favor of `integration_test`, which packages tests into the app binary itself.
+- **Missing WebSocket reconnection logic** — VM service connections drop when the app restarts, an isolate dies, or the device changes network state. Without reconnection handling with exponential backoff, test harnesses hang indefinitely.
+- **Traversing the entire semantics tree without filtering** — a full Flutter app semantics tree can contain thousands of nodes. Unfiltered traversal is O(n) per lookup; use `find.bySemanticsLabel` or `tester.getSemantics(finder)` to scope the search.
+- **Hardcoding VM service ports** — in CI or multi-device setups, the VM service port is dynamically assigned. Hardcoding it causes port conflicts; instead, parse the URI from device output or use `--host-vmservice-port` with a known port.
+- **Skipping platform channel test doubles** — integration_test uses real platform channels on-device, but widget tests run without platform code. Without `TestDefaultBinaryMessengerBinding`, platform channel calls throw `MissingPluginException`.
+- **Committing stale golden files** — a golden file that passes CI but doesn't reflect the current UI is worse than no golden file at all. Automate updates on main branch merge with `flutter test --update-goldens`.
+- **Testing accessibility without `ensureSemantics()`** — Flutter does not build the semantics tree by default because it adds measurable overhead. Without calling `tester.ensureSemantics()`, all `meetsGuideline` checks operate on an empty tree and silently pass.
+- **Using monolithic test files** — a single `my_widget_test.dart` with 50+ `testWidgets` calls makes it unclear which test covers which concern. Splitting by concern (layout, semantics, interaction, golden, performance) makes test failures immediately diagnostic.
