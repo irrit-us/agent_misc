@@ -1,15 +1,14 @@
 ---
 name: rust-dev-constraints
 description: >
-  Enforce Rust development constraints. Use when writing, reviewing, or
-  refactoring Rust code — especially multi-crate projects. Triggers on:
-  Rust code review, Rust PR, Rust quality, Rust best practices, Rust
-  refactoring, cargo fmt, cargo clippy, tracing, Rust file length,
-  Rust regression test, Rust modular design, Rust duplicate code,
-  Rust project setup, Rust CI config, Rust error handling, Rust
-  ownership borrowing, Rust unsafe, Rust type safety, Rust newtype,
-  Result unwrap, thiserror anyhow, Rust no panic, parse don't validate,
-  Rust traits, unsafe encapsulation, miri, cargo deny.
+  Enforces ten production Rust constraints: error handling (no .unwrap(),
+  thiserror/anyhow), ownership & borrowing, unsafe encapsulation, fmt/clippy
+  gates, tracing over print/eprint, 500-line file limit, regression tests
+  after fixes, modular struct-oriented design, type safety (newtypes,
+  parse-don't-validate), and duplicate code normalization. Use when writing,
+  reviewing, or refactoring Rust code. Triggers: Rust code review, Rust PR,
+  Rust best practices, cargo fmt, cargo clippy, Rust error handling, Rust
+  unsafe, Rust type safety, Rust ownership, Rust tracing.
 ---
 
 # Rust Development Constraints
